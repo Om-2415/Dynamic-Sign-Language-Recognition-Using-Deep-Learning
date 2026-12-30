@@ -25,6 +25,7 @@ from slr.engine import pick_device
 from slr.live import LivePredictor
 from slr.models import load_checkpoint
 from slr.perturb import brightness, noise, translation
+from slr.splits import read_split
 from slr.smoothing import build_smoother, run_smoother, stability_metrics
 from slr.video import read_video_frames
 
@@ -37,7 +38,7 @@ def jitter(img, rng):
 
 
 def stream_from_test(ckpt, split_csv, root, n, hold, seed):
-    df = pd.read_csv(split_csv)
+    df = read_split(split_csv)
     df = df[df.split == "test"]
     rng = np.random.default_rng(seed)
     pick = df.sample(min(n, len(df)), random_state=seed)
@@ -59,7 +60,7 @@ def stream_from_test(ckpt, split_csv, root, n, hold, seed):
 
 def stream_from_video(video, labels_csv, classes):
     frames = read_video_frames(video)
-    lab = pd.read_csv(labels_csv)
+    lab = pd.read_csv(labels_csv, dtype={"label": str}, keep_default_na=False)
     idx = {c: i for i, c in enumerate(classes)}
     truth = [-1] * len(frames)  # -1 = no sign / transition (excluded from accuracy)
     for r in lab.itertuples():
@@ -98,7 +99,7 @@ def main(argv=None):
         frames, truth = stream_from_test(ckpt, ta["split_csv"], ta["data_root"], a.num_samples, a.hold, a.seed)
     stride = a.stride
     if ta["task"] == "dynamic" and stride == 0:
-        stride = 1 if a.video else max(1, round(pd.read_csv(ta["split_csv"]).n_frames.median() / ta["seq_len"]))
+        stride = 1 if a.video else max(1, round(read_split(ta["split_csv"]).n_frames.median() / ta["seq_len"]))
     print(f"Stream: {len(frames)} frames, task={ta['task']}, stride={max(stride, 1)}")
 
     live = LivePredictor(model, ckpt, device, stride=max(stride, 1))

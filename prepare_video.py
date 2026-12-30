@@ -46,7 +46,7 @@ def from_folder(videos_root, layout, signer_regex) -> pd.DataFrame:
 
 
 def from_metadata(csv_path) -> pd.DataFrame:
-    df = pd.read_csv(csv_path)
+    df = pd.read_csv(csv_path, dtype={"video": str, "label": str, "signer": str}, keep_default_na=False)
     need = {"video", "label"}
     if not need <= set(df.columns):
         raise SystemExit(f"--metadata needs columns {need}, found {list(df.columns)}")
@@ -90,7 +90,7 @@ def from_autsl(label_specs: list[str], videos_root, classes_csv=None) -> pd.Data
     rows, missing = [], 0
     for spec in label_specs:
         split, path = spec.split("=", 1)
-        lab = pd.read_csv(path, header=None, names=["sample", "class_id"])
+        lab = pd.read_csv(path, header=None, names=["sample", "class_id"], dtype={"sample": str})
         for s, cid in zip(lab["sample"], lab["class_id"]):
             f = index.get(f"{s}_color.mp4")
             if f is None:
