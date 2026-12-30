@@ -97,14 +97,18 @@ def measure_latency(model, input_shape: tuple, device, warmup: int = 10, runs: i
     x = torch.randn(1, *input_shape, device=device)
     for _ in range(warmup):
         model(x)
+    def sync():  # GPU work is asynchronous; wait for it so the timing is real
+        if device.type == "cuda":
+            torch.cuda.synchronize()
+        elif device.type == "mps":
+            torch.mps.synchronize()
+
     times = []
     for _ in range(runs):
-        if device.type == "cuda":
-            torch.cuda.synchronize()
+        sync()
         t0 = time.perf_counter()
         model(x)
-        if device.type == "cuda":
-            torch.cuda.synchronize()
+        sync()
         times.append((time.perf_counter() - t0) * 1000)
     t = np.array(times)
     return {"device": str(device), "latency_ms_median": float(np.median(t)),

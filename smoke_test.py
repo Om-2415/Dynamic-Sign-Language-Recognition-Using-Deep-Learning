@@ -40,6 +40,7 @@ def main():
             "--out", runs]
 
     run("tests/test_core.py")
+    run("tests/test_keypoints.py")
     run("scripts/make_synthetic_data.py", "--out", data, "--static-per-class", "12", "--videos-per-class", "4")
     run("prepare_static.py", "--root", data / "static", "--layout", "signer/class", "--mode", "random",
         "--out", sp / "static_random.csv", "--check-duplicates")
@@ -55,6 +56,8 @@ def main():
             "--split-csv", sp / "static_random.csv", *fast)
     run("train.py", "--task", "static", "--arch", "custom_cnn", "--data-root", data / "static",
         "--split-csv", sp / "static_signer.csv", *fast)
+    run("train.py", "--task", "static", "--arch", "custom_cnn", "--aug", "robust", "--data-root", data / "static",
+        "--split-csv", sp / "static_random.csv", *fast)
     static_run = runs / "static_custom_cnn_static_random_seed0"
     run("evaluate.py", "--run", static_run, "--workers", "0")
     # Experiment 3
@@ -75,6 +78,14 @@ def main():
     run("webcam.py", "--run", dyn_run, "--source", video, "--no-display", "--stride", "2",
         "--save-video", W / "demo_out.mp4", "--log", W / "demo_log.csv")
     run("webcam.py", "--run", static_run, "--source", video, "--no-display", "--log", W / "demo_static.csv")
+
+    # Pose-keypoint pipeline (synthetic keypoints; MediaPipe extraction itself is checked separately)
+    run("scripts/make_synthetic_data.py", "--keypoints-for", sp / "dynamic_signer.csv", "--kp-out", data / "kp")
+    for rnn in ("gru", "none"):
+        run("train.py", "--task", "keypoint", "--rnn", rnn, "--bidirectional", "--hflip", "--layers", "2",
+            "--hidden", "64", "--seq-len", "24", "--data-root", data / "kp", "--split-csv", sp / "dynamic_signer.csv",
+            "--epochs", "15", "--batch-size", "16", "--workers", "2", "--patience", "20", "--out", runs)
+    run("evaluate.py", "--run", runs / "keypoint_pose+gru_bi_mirror_dynamic_signer_seed0", "--workers", "0")
 
     run("compare_results.py", "--runs", runs, "--out", W / "results")
     print("\nSMOKE TEST PASSED - the full pipeline runs on this machine.")

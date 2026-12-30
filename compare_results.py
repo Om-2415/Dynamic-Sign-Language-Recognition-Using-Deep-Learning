@@ -20,11 +20,22 @@ def collect(runs_dir: Path) -> pd.DataFrame:
         if not (cfg_f.exists() and test_f.exists()):
             continue
         cfg, test = load_json(cfg_f), load_json(test_f)
-        model = cfg["arch"] if cfg["task"] == "static" else f"{cfg['arch']}+{cfg['rnn']}"
+        if cfg["task"] == "static":
+            model = cfg["arch"]
+        elif cfg["task"] == "keypoint":
+            model = f"pose+{cfg['rnn']}" + ("_bi" if cfg.get("bidirectional") else "") + (
+                " (mirror)" if cfg.get("hflip") else "")
+        else:
+            model = f"{cfg['arch']}+{cfg['rnn']}"
+        if cfg.get("aug", "standard") != "standard":
+            model += f" (aug {cfg['aug']})"
         row = {"experiment": cfg["experiment"], "task": cfg["task"], "model": model,
                "split": Path(cfg["split_csv"]).stem, "seed": cfg["seed"],
                "accuracy": test["accuracy"], "macro_f1": test["macro_f1"],
                "top5": test.get("top5_accuracy")}
+        if (d / "external_metrics.json").exists():
+            ext = load_json(d / "external_metrics.json")
+            row |= {"external_accuracy": ext["accuracy"], "external_macro_f1": ext["macro_f1"]}
         if (d / "efficiency.json").exists():
             eff = load_json(d / "efficiency.json")
             row |= {"params_M": eff["params_millions"], "size_MB": eff["size_mb"],
@@ -53,8 +64,8 @@ def main(argv=None):
         raise SystemExit(f"No evaluated runs found in {a.runs}")
     df.to_csv(out / "all_runs.csv", index=False)
 
-    num = [c for c in ["accuracy", "macro_f1", "top5", "params_M", "size_MB", "latency_ms", "fps",
-                       "mean_robust_acc_drop"] if c in df]
+    num = [c for c in ["accuracy", "macro_f1", "top5", "external_accuracy", "external_macro_f1",
+                       "params_M", "size_MB", "latency_ms", "fps", "mean_robust_acc_drop"] if c in df]
     g = df.groupby(["task", "model", "split"])
     agg = g[num].agg(["mean", "std"])
     agg["n_seeds"] = g.size()
@@ -62,15 +73,20 @@ def main(argv=None):
     agg = agg.reset_index()
     agg.to_csv(out / "summary.csv", index=False)
 
-    lines = ["| Task | Model | Split | Seeds | Accuracy | Macro-F1 | Params (M) | Latency (ms) |",
-             "|---|---|---|---|---|---|---|---|"]
+    def cell(r, col):
+        m, s = f"{col}_mean", f"{col}_std"
+        if m not in agg or pd.isna(getattr(r, m)):
+            return "-"
+        sd = getattr(r, s)
+        return fmt(getattr(r, m), 0 if pd.isna(sd) else sd, r.n_seeds)
+
+    lines = ["| Task | Model | Split | Seeds | Accuracy | Macro-F1 | External acc. | Params (M) | CPU latency (ms) |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for r in agg.itertuples():
-        n = r.n_seeds
-        lat = f"{getattr(r, 'latency_ms_mean'):.1f}" if "latency_ms_mean" in agg and pd.notna(r.latency_ms_mean) else "-"
-        par = f"{getattr(r, 'params_M_mean'):.2f}" if "params_M_mean" in agg and pd.notna(r.params_M_mean) else "-"
-        lines.append(f"| {r.task} | {r.model} | {r.split} | {n} | "
-                     f"{fmt(r.accuracy_mean, r.accuracy_std or 0, n)} | "
-                     f"{fmt(r.macro_f1_mean, r.macro_f1_std or 0, n)} | {par} | {lat} |")
+        lat = f"{r.latency_ms_mean:.1f}" if "latency_ms_mean" in agg and pd.notna(r.latency_ms_mean) else "-"
+        par = f"{r.params_M_mean:.2f}" if "params_M_mean" in agg and pd.notna(r.params_M_mean) else "-"
+        lines.append(f"| {r.task} | {r.model} | {r.split} | {r.n_seeds} | {cell(r, 'accuracy')} | "
+                     f"{cell(r, 'macro_f1')} | {cell(r, 'external_accuracy')} | {par} | {lat} |")
 
     # generalisation gap: same model, split names containing 'random' vs 'signer'
     gaps = []

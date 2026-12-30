@@ -20,6 +20,19 @@ IMG_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 VIDEO_EXT = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 
 
+TEXT_COLUMNS = {"path": str, "label": str, "signer": str, "split": str, "video": str}
+
+
+def read_split(path: str | Path) -> pd.DataFrame:
+    """Read a split CSV keeping identifiers as text.
+
+    Without this, pandas turns numeric clip ids such as WLASL's "00623" into the integer 623
+    (losing the leading zeros and breaking folder lookups), and labels such as "null" or "NA"
+    into missing values.
+    """
+    return pd.read_csv(path, dtype=TEXT_COLUMNS, keep_default_na=False)
+
+
 # --------------------------------------------------------------------------- #
 # Indexing
 # --------------------------------------------------------------------------- #

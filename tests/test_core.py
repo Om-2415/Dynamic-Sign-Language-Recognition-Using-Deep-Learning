@@ -80,6 +80,17 @@ def test_near_duplicate_detection():
         assert near_duplicate_rate(train, test_new, d)["near_duplicate_rate"] < 0.1
 
 
+def test_read_split_keeps_ids_as_text():
+    from slr.splits import read_split
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "s.csv"
+        p.write_text("path,label,signer,split,n_frames\n00623,no,7,train,32\n69241,null,12,test,32\n")
+        df = read_split(p)
+        assert df.path.tolist() == ["00623", "69241"]      # WLASL ids keep their leading zeros
+        assert df.label.tolist() == ["no", "null"]         # sign names never become missing values
+        assert df.signer.tolist() == ["7", "12"] and df.n_frames.tolist() == [32, 32]
+
+
 # ---------------------------------------------------------------- perturbations
 def test_perturbations_shape_dtype_and_determinism():
     img = np.random.default_rng(0).integers(0, 255, (80, 60, 3), dtype=np.uint8)
@@ -198,6 +209,10 @@ def test_metrics_and_plots():
     assert 0 < m["macro_f1"] < 1 and m["top5_accuracy"] == 1.0
     assert m["most_confused"][0]["count"] == 1
     assert len(per_class_report(y, p, ["a", "b", "c"])) == 3
+    # class "d" never occurs in the test set: it must not drag macro-F1 down
+    m4 = compute_metrics(y, p, ["a", "b", "c", "d"], np.hstack([probs, np.zeros((8, 1))]))
+    assert abs(m4["macro_f1"] - m["macro_f1"]) < 1e-9 and m4["n_classes_in_test"] == 3
+    assert m4["macro_f1_all_classes"] < m4["macro_f1"]
     with tempfile.TemporaryDirectory() as d:
         save_confusion_matrix(y, p, ["a", "b", "c"], Path(d) / "cm.png")
         assert (Path(d) / "cm.png").stat().st_size > 1000

@@ -9,6 +9,7 @@ from torch.utils.data import DataLoader
 
 from .data import make_dataset
 from .engine import predict
+from .splits import read_split
 from .metrics import compute_metrics, per_class_report, save_confusion_matrix, save_json
 
 
@@ -23,7 +24,7 @@ def build_loader(ckpt: dict, df: pd.DataFrame, data_root, perturb=None, batch_si
 def evaluate_split(model, ckpt: dict, split_csv, data_root, split: str = "test", device="cpu",
                    out_dir: str | Path | None = None, tag: str | None = None, perturb=None,
                    batch_size: int = 64, workers: int = 2, save_artifacts: bool = True) -> dict:
-    df = pd.read_csv(split_csv)
+    df = read_split(split_csv)
     df = df[df["split"] == split]
     if df.empty:
         raise ValueError(f"No rows with split == {split!r} in {split_csv}")

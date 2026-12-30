@@ -50,8 +50,10 @@ def main(argv=None):
     shape = (3, ta["img_size"], ta["img_size"])
     if ta["task"] == "dynamic":
         shape = (ta["seq_len"], *shape)
+    elif ta["task"] == "keypoint":
+        shape = (ta["seq_len"], ckpt["model_cfg"]["in_dim"])
     eff = {**count_parameters(model), **measure_latency(model, shape, lat_dev)}
-    save_json(eff, run / "efficiency.json")
+    save_json(eff, run / ("efficiency.json" if lat_dev.type == "cpu" else f"efficiency_{lat_dev.type}.json"))
 
     print(json.dumps({k: v for k, v in m.items() if k != "most_confused"}, indent=2))
     print("Most confused:", m["most_confused"][:5])
