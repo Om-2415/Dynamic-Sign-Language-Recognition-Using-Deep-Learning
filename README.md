@@ -1,59 +1,117 @@
 # Dynamic Sign Language Recognition Using Deep Learning
 
-Code for the project report: a static CNN baseline, lightweight transfer learning
-(MobileNetV3, EfficientNet-B0), CNN + LSTM/GRU for dynamic signs, robustness and
-unseen-signer evaluation, temporal smoothing and a real-time OpenCV prototype.
+Recognising American Sign Language (ASL) from a camera at two levels: **static fingerspelled letters**
+from single images (27 classes) and **dynamic word signs** from short videos (100 WLASL words). The focus
+is honest evaluation: leakage checks, independent test sets, unseen signers, three seeds per model,
+robustness tests and real-time latency.
 
-Every experiment in the report (Section 5.3) maps to one script:
+Team: Om Saxena (S24CSEU2608), Arnav Vats (S24CSEU2580). Course: Intelligent Model Design Using AI.
 
 | # | Experiment | Script | Main outputs (in `runs/<run>/`) |
 |---|---|---|---|
-| 1 | Custom CNN baseline | `train.py --arch custom_cnn` | `test_metrics.json`, `test_confusion_matrix.png` |
-| 2 | Transfer learning | `train.py --arch mobilenet_v3_large / efficientnet_b0`, then `evaluate.py` | + `efficiency.json` (params, MB, ms, FPS) |
+| 1 | Custom CNN baseline | `train.py --task static --arch custom_cnn` | `test_metrics.json`, confusion matrix |
+| 2 | Transfer learning | `train.py --task static --arch mobilenet_v3_large / efficientnet_b0 [--aug robust]` | + `efficiency.json` (params, MB, ms) |
 | 3 | Robustness to image variation | `robustness.py` | `robustness.csv`, `robustness.png` |
-| 4 | User-independent test | `prepare_*.py --mode signer` + `compare_results.py` | `results/generalisation_gap.csv` |
-| 5 | Dynamic CNN+LSTM (and GRU, and no-temporal ablation) | `train.py --task dynamic --rnn lstm/gru/none` | same as 1 |
-| 6 | Temporal smoothing | `stability.py` | `stability.csv`, `stability_trace.png` |
-| 7 | Real-time OpenCV prototype | `webcam.py` | live window, optional video + per-frame CSV log |
+| 4 | Unseen signers / cross-dataset | `scripts/run_aslcitizen_test.sh`, `scripts/run_phase4_aslcitizen.sh` | `external_metrics.json` |
+| 5 | Dynamic signs: RGB CNN+LSTM/GRU and pose keypoints + GRU/LSTM/none | `train.py --task dynamic / keypoint` | same as 1 |
+| 6 | Temporal smoothing | `stability.py`; EMA in the demo | `stability.csv` |
+| 7 | Real-time prototype | `demo/app.py` (browser), `webcam.py` (OpenCV) | live letters and live words |
 | – | All results in one table | `compare_results.py` | `results/results.md`, `summary.csv` |
 
 ## Project status
 
 | Phase | Scope | Status |
 |---|---|---|
-| **Phase 1** | Full codebase for all seven experiments, end-to-end smoke test, data pipeline with leakage checks; Experiment 1 (custom CNN baseline) and Experiment 3 (robustness) on ASL Alphabet, plus an external generalisation test | **Complete** |
-| Phase 2 | Experiment 2 (MobileNetV3, EfficientNet-B0), Experiment 4 (unseen signers), repeated seeds | Next |
-| Phase 3 | Experiments 5–7: dynamic CNN+LSTM/GRU, temporal smoothing, live webcam prototype | Planned |
+| Phase 1 | Code base for all experiments, smoke test, leakage check, custom CNN, robustness | Complete |
+| Phase 2 | Transfer learning (MobileNetV3-L, EfficientNet-B0), robust augmentation, 3 seeds, latency | Complete |
+| Phase 3 | Word signs on WLASL-100: RGB CNN+RNN vs MediaPipe keypoints; unseen-signer test on ASL Citizen; demo app | Complete |
+| Phase 4 | Training with ASL Citizen data (more data for GRU/LSTM); live webcam word recognition | Complete |
 
-## Phase 1 results
+## Results
 
-Static recognition, 27 classes (ASL Alphabet without the motion letters J and Z).
-Custom CNN trained from scratch: 1.18 M parameters, 4.5 MB, **8.2 ms per image on a laptop CPU** (about 122 FPS).
+### Static letters (27 classes, mean ± std over 3 seeds)
 
-| Test set | Images | Accuracy | Macro-F1 | Top-5 |
-|---|---|---|---|---|
-| Random split of ASL Alphabet | 12,150 | 1.000 | 1.000 | 1.000 |
-| External test set (separately captured images) | 810 | **0.419** | 0.415 | 0.716 |
+92.4% of the random-split test images are near-duplicates of training images (dHash), so every model scores
+≈100% there. The independent test set (810 photos from other people and places) is the real measure.
 
-**Key finding: the in-distribution score is inflated by leakage.** A perceptual-hash check
-found that **92.4%** of random-split test images are near-duplicates of training images,
-and the dataset comes from a single signer. On separately captured images, accuracy falls
-from 100% to 41.9%. Errors include genuinely similar handshapes (N→M, V→K) and a bias
-towards predicting Y (F, D and A → Y) under new conditions. That bias suggests the model
-partly relies on background and lighting cues rather than handshape alone.
+| Model | External accuracy | Macro-F1 | Params | CPU latency | Mac GPU (MPS) |
+|---|---|---|---|---|---|
+| **MobileNetV3-Large + robust aug** | **0.762 ± 0.004** | 0.739 | 3.00 M | 43 ms | 5.9 ms |
+| EfficientNet-B0 | 0.744 ± 0.017 | 0.720 | 4.04 M | 89 ms | 7.1 ms |
+| EfficientNet-B0 + robust aug | 0.731 ± 0.025 | 0.709 | 4.04 M | 90 ms | 7.1 ms |
+| MobileNetV3-Large | 0.716 ± 0.007 | 0.690 | 3.00 M | 44 ms | 5.8 ms |
+| Custom CNN (scratch) | 0.409 ± 0.032 | 0.409 | 1.18 M | 8.3 ms | 2.1 ms |
 
-**Robustness (Experiment 3).** Largest accuracy drop at the strongest perturbation level:
-noise −36.2%, contrast −19.7%, scale −15.5%, rotation −13.8%, brightness −7.9%,
-low resolution −5.6%, occlusion −3.4%, blur −1.1%, translation −0.4%.
+Robust augmentation = zoom 0.6–1.3 + Gaussian noise. It cut the noise-induced accuracy drop of MobileNetV3
+from 57.1 to 0.5 points (EfficientNet-B0: 97.9 → 0.4).
 
-Figures and raw metrics are in [`reports/phase1/`](reports/phase1/):
+### Word signs (WLASL-100, mean ± std over 3 seeds)
 
-<p>
-<img src="reports/phase1/external_confusion_matrix.png" width="48%" alt="Confusion matrix on the external test set">
-<img src="reports/phase1/robustness.png" width="48%" alt="Accuracy under image perturbations">
-</p>
+Only 1,013 of the 2,038 WLASL-100 videos are still online; the test split has 100 clips.
 
----
+| Input | Temporal model | WLASL-100 top-1 | Top-5 | ASL Citizen top-1 (11 unseen signers, no retraining) | Params |
+|---|---|---|---|---|---|
+| RGB frames (MobileNetV3-L) | LSTM / GRU / none | 0.04 / 0.09 / 0.10 | 0.12–0.27 | – | 3–4 M |
+| Pose keypoints | BiLSTM | 0.533 ± 0.040 | 0.817 | 0.311 ± 0.029 | 1.65 M |
+| Pose keypoints | BiGRU | 0.607 ± 0.021 | 0.830 | 0.408 ± 0.033 | 1.28 M |
+| **Pose keypoints** | **none (mean+max pooling)** | **0.643 ± 0.035** | 0.850 | **0.505 ± 0.012** (top-5 0.763) | 0.14 M |
+
+Published WLASL-100 results for comparison: Pose-GRU 46.51%, Pose-TGCN 55.43%, I3D 65.89% (Li et al., WACV 2020),
+SPOTER 63.18% (Bohacek & Hruz, WACVW 2022). Not directly comparable (half the videos, different test set).
+
+### Phase 4: more training data (mean ± std over 3 seeds)
+
+Same pose models, trained on more signers. All rows are tested on the **same 1,705 ASL Citizen clips from
+11 signers never seen in training** (98 words, chance ≈ 1%).
+
+| Training data | Pooling (none) | BiGRU | BiLSTM |
+|---|---|---|---|
+| WLASL-100 only (Phase 3) | 0.505 ± 0.012 | 0.408 ± 0.033 | 0.311 ± 0.029 |
+| ASL Citizen train split | 0.887 ± 0.002 | 0.860 ± 0.012 | 0.838 ± 0.003 |
+| **WLASL-100 + ASL Citizen** | **0.902 ± 0.000** | 0.878 ± 0.014 | 0.851 ± 0.003 |
+
+The combined models on WLASL-100's own test split (100 clips): pooling **0.790 ± 0.017** (top-5 0.910),
+BiGRU 0.770 ± 0.030 (top-5 0.923), BiLSTM 0.747 ± 0.021 (top-5 0.910), up from 0.643 / 0.607 / 0.533 with
+WLASL-only training.
+
+* Training on webcam videos from many signers lifted unseen-signer accuracy from 50.5% to 90.2%.
+* More data narrowed the gap between pooling and the recurrent models (GRU: 9.7 → 2.4 points,
+  LSTM: 19.4 → 5.1 points) but did not reverse it. Order-free pooling with velocity features stays the most
+  accurate, the most stable across seeds and about 10× smaller.
+
+Per-phase summaries: [`reports/phase2`](reports/phase2/), [`reports/phase3`](reports/phase3/),
+[`reports/phase4`](reports/phase4/); the combined table is [`reports/results.md`](reports/results.md).
+
+## Demo app
+
+```bash
+python demo/app.py
+```
+
+Runs on the laptop and opens http://localhost:8000:
+
+* **How it works**: both pipelines and the headline findings.
+* **Letters live**: fingerspell into the webcam; held signs are typed into a text strip.
+* **Word signs**: WLASL-100 test clips with the MediaPipe skeleton drawn on top and the model's top-5 words.
+* **Words live**: sign a word in front of the webcam. MediaPipe tracks your hands and body every frame;
+  recording starts when your hands come up and stops when they go down (or press *Record 3 seconds*),
+  then the word model shows its top-5 and types the word. Uses the best Phase 4 model when it exists.
+* **Test a photo**, **Results**, **Record signs**.
+
+Options: `--run` (letter model), `--pose-run` (word clips), `--live-run` (live words), each `auto` by default.
+
+## Reproducing the word-sign experiments
+
+```bash
+pip install mediapipe
+# WLASL-100 (Kaggle risangbaskoro/wlasl-processed in data/wlasl)
+python prepare_video.py --wlasl-json data/wlasl/WLASL_v0.3.json --videos-root data/wlasl/videos --top-k 100 --frames-root data/frames_wlasl100 --mode predefined --num-frames 32 --out splits/wlasl100.csv
+caffeinate -i bash scripts/run_phase3_wlasl.sh 2>&1 | tee phase3_wlasl_log.txt   # RGB baseline
+caffeinate -i bash scripts/run_phase3_pose.sh 2>&1 | tee phase3_pose_log.txt     # keypoint models
+# ASL Citizen (Microsoft download) in data/asl_citizen/{splits,videos}
+caffeinate -i bash scripts/run_aslcitizen_test.sh 2>&1 | tee aslcitizen_log.txt  # cross-dataset test
+caffeinate -i bash scripts/run_phase4_aslcitizen.sh 2>&1 | tee phase4_log.txt    # Phase 4 training
+```
 
 ## 1. Setup
 
