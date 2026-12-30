@@ -18,12 +18,19 @@ def topk_accuracy(probs: np.ndarray, y_true: np.ndarray, k: int) -> float:
 
 def compute_metrics(y_true, y_pred, class_names: list[str], probs: np.ndarray | None = None) -> dict:
     y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
-    labels = list(range(len(class_names)))
+    # Macro-F1 averages over the classes that occur in this test set. Classes with no test
+    # samples have no defined F1 and would otherwise count as 0 (WLASL-100's test set covers
+    # only 72 of its 100 classes). Wrong predictions *into* absent classes still cost precision
+    # and recall of the true class, so nothing is hidden.
+    present = sorted(np.unique(y_true).tolist())
     m = {
         "n": int(len(y_true)),
+        "n_classes_in_test": len(present),
         "accuracy": float(accuracy_score(y_true, y_pred)),
-        "macro_f1": float(f1_score(y_true, y_pred, labels=labels, average="macro", zero_division=0)),
-        "weighted_f1": float(f1_score(y_true, y_pred, labels=labels, average="weighted", zero_division=0)),
+        "macro_f1": float(f1_score(y_true, y_pred, labels=present, average="macro", zero_division=0)),
+        "weighted_f1": float(f1_score(y_true, y_pred, labels=present, average="weighted", zero_division=0)),
+        "macro_f1_all_classes": float(f1_score(y_true, y_pred, labels=list(range(len(class_names))),
+                                               average="macro", zero_division=0)),
     }
     if probs is not None:
         m["top5_accuracy"] = topk_accuracy(probs, y_true, 5)

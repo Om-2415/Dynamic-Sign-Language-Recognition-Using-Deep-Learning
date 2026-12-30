@@ -121,6 +121,33 @@ def make_dynamic(out: Path, signers: int, per_class: int, size: int):
                 w.release()
 
 
+def make_keypoints(split_csv: Path, out_root: Path, seed: int = 0):
+    """Synthetic pose-keypoint clips (npz, same layout as extract_keypoints.py) for every row of a
+    dynamic split CSV: the signer's right hand follows the row's motion class."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from slr import keypoints as K
+    from slr.splits import read_split
+
+    rng = np.random.default_rng(seed)
+    pose = np.zeros((33, 4), np.float32)
+    pose[:, :2], pose[:, 3] = 0.5, 1.0
+    pose[11, :2], pose[12, :2], pose[15, :2], pose[16, :2] = (0.6, 0.45), (0.4, 0.45), (0.65, 0.8), (0.35, 0.8)
+    out_root.mkdir(parents=True, exist_ok=True)
+    for row in read_split(split_csv).itertuples():
+        n = int(rng.integers(24, 41))
+        traj = trajectory(row.label, n, 1000, rng) / 1000.0  # pixel trajectory -> [0.2, 0.8]
+        frames = []
+        for x, y in traj:
+            hand = np.zeros((21, 3), np.float32)
+            hand[:, 0] = x + np.linspace(0, 0.04, 21)
+            hand[:, 1] = y - np.linspace(0, 0.08, 21)
+            p = pose.copy()
+            p[16, :2] = (x, y)
+            frames.append(K.assemble_frame(p, [hand], aspect=1.0))
+        np.savez_compressed(out_root / f"{row.path}.npz", kp=np.stack(frames), fps=np.float32(25))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out", default="data/synthetic")
@@ -128,7 +155,14 @@ def main():
     p.add_argument("--static-per-class", type=int, default=25)
     p.add_argument("--videos-per-class", type=int, default=6)
     p.add_argument("--size", type=int, default=96)
+    p.add_argument("--keypoints-for", default=None,
+                   help="write synthetic keypoint clips for the rows of this dynamic split CSV and exit")
+    p.add_argument("--kp-out", default=None)
     a = p.parse_args()
+    if a.keypoints_for:
+        make_keypoints(Path(a.keypoints_for), Path(a.kp_out))
+        print(f"Synthetic keypoints written to {a.kp_out}")
+        return
     out = Path(a.out)
     make_static(out / "static", a.signers, a.static_per_class, a.size)
     make_dynamic(out / "videos", a.signers, a.videos_per_class, a.size)

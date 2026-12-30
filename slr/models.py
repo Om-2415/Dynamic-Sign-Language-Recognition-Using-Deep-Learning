@@ -160,12 +160,49 @@ class SequenceClassifier(_FreezableMixin, nn.Module):
         return self.head(z)
 
 
+class KeypointClassifier(_FreezableMixin, nn.Module):
+    """Pose-keypoint sequence -> class logits.
+
+    x: (B, T, in_dim) features from slr.keypoints.features. A small per-frame MLP ("backbone")
+    embeds each frame; an LSTM/GRU models the sequence; mean+max pooling over time feeds the head.
+    rnn="none" pools the frame embeddings directly (order-free ablation).
+    """
+
+    def __init__(self, in_dim: int, num_classes: int, rnn: str = "gru", hidden: int = 192, layers: int = 2,
+                 bidirectional: bool = True, dropout: float = 0.3):
+        super().__init__()
+        if rnn not in RNN_TYPES:
+            raise ValueError(f"rnn must be one of {RNN_TYPES}")
+        self.backbone = nn.Sequential(
+            nn.LayerNorm(in_dim), nn.Linear(in_dim, hidden), nn.GELU(), nn.Dropout(dropout),
+            nn.Linear(hidden, hidden), nn.GELU())
+        self.rnn_type = rnn
+        if rnn == "none":
+            self.rnn, out_dim = None, hidden
+        else:
+            cls = nn.LSTM if rnn == "lstm" else nn.GRU
+            self.rnn = cls(hidden, hidden, num_layers=layers, batch_first=True, bidirectional=bidirectional,
+                           dropout=dropout if layers > 1 else 0.0)
+            out_dim = hidden * (2 if bidirectional else 1)
+        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(2 * out_dim, num_classes))
+
+    def forward(self, x):
+        f = self.backbone(x)
+        if self.rnn is not None:
+            f, _ = self.rnn(f)
+        return self.head(torch.cat([f.mean(1), f.amax(1)], 1))
+
+
 # --------------------------------------------------------------------------- #
 # Construction / checkpoints
 # --------------------------------------------------------------------------- #
 def build_model(cfg: dict) -> nn.Module:
     """cfg keys: task, arch, num_classes, pretrained, dropout, (+ rnn, hidden, layers,
-    bidirectional, pool for task='dynamic')."""
+    bidirectional, pool for task='dynamic'; + in_dim for task='keypoint')."""
+    if cfg["task"] == "keypoint":
+        return KeypointClassifier(cfg["in_dim"], cfg["num_classes"], cfg.get("rnn", "gru"),
+                                  cfg.get("hidden", 192), cfg.get("layers", 2),
+                                  cfg.get("bidirectional", True), cfg.get("dropout", 0.3))
     if cfg["task"] == "static":
         return StaticClassifier(cfg["arch"], cfg["num_classes"], cfg.get("pretrained", True),
                                 cfg.get("dropout", 0.3))

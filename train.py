@@ -31,12 +31,14 @@ from slr.engine import (pick_device, predict, set_seed, train_one_epoch, warmup_
                         worker_init_fn)
 from slr.evaluation import evaluate_split
 from slr.metrics import compute_metrics, save_json
+from slr.splits import read_split
 from slr.models import RNN_TYPES, STATIC_ARCHS, build_model, count_parameters
 
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--task", choices=["static", "dynamic"], required=True)
+    p.add_argument("--task", choices=["static", "dynamic", "keypoint"], required=True,
+                   help="static images, dynamic RGB frame sequences, or keypoint (pose) sequences")
     p.add_argument("--arch", choices=STATIC_ARCHS, default="mobilenet_v3_small",
                    help="image model, or per-frame feature extractor for --task dynamic")
     p.add_argument("--data-root", required=True, help="image root (static) or frames root (dynamic)")
@@ -59,8 +61,10 @@ def parse_args(argv=None):
     p.add_argument("--dropout", type=float, default=0.3)
     # data
     p.add_argument("--img-size", type=int, default=224)
-    p.add_argument("--aug", choices=["standard", "none"], default="standard")
-    p.add_argument("--hflip", action="store_true", help="horizontal-flip augmentation (off by default)")
+    p.add_argument("--aug", choices=["standard", "robust", "none"], default="standard",
+                   help="robust = standard + zoom-out/in + Gaussian noise")
+    p.add_argument("--hflip", action="store_true",
+                   help="horizontal-flip augmentation (off by default); for keypoints: mirror with left/right swap")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--limit", type=int, default=0, help="use only N samples per split (debugging)")
     # dynamic
@@ -81,10 +85,13 @@ def parse_args(argv=None):
 def default_name(a) -> str:
     split = Path(a.split_csv).stem
     if a.task == "static":
-        core = a.arch
+        core = a.arch + (f"_aug-{a.aug}" if a.aug != "standard" else "")
+    elif a.task == "keypoint":
+        core = f"pose+{a.rnn}" + ("_bi" if a.bidirectional else "") + ("_mirror" if a.hflip else "") + (
+            f"_aug-{a.aug}" if a.aug != "standard" else "")
     else:
         core = f"{a.arch}+{a.rnn}" + ("_bi" if a.bidirectional else "") + (
-            "_frozen" if a.freeze_backbone else "")
+            "_frozen" if a.freeze_backbone else "") + (f"_aug-{a.aug}" if a.aug != "standard" else "")
     return f"{a.task}_{core}_{split}"
 
 
@@ -92,7 +99,7 @@ def main(argv=None):
     a = parse_args(argv)
     set_seed(a.seed)
     device = pick_device(a.device)
-    pretrained = not a.no_pretrained and a.arch != "custom_cnn"
+    pretrained = not a.no_pretrained and a.arch != "custom_cnn" and a.task != "keypoint"
     lr = a.lr or (3e-4 if pretrained else 1e-3)
     bb_mult = a.backbone_lr_mult if a.backbone_lr_mult is not None else (0.1 if pretrained else 1.0)
     experiment = a.name or default_name(a)
@@ -101,7 +108,7 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     print(f"Run: {run_name}  device={device}  pretrained={pretrained}")
 
-    df = pd.read_csv(a.split_csv)
+    df = read_split(a.split_csv)
     df["label"] = df["label"].astype(str)
     classes = class_list(df)
     splits = {s: df[df.split == s] for s in ("train", "val", "test")}
@@ -123,6 +130,9 @@ def main(argv=None):
     model_cfg = {"task": a.task, "arch": a.arch, "num_classes": len(classes), "pretrained": pretrained,
                  "dropout": a.dropout, "rnn": a.rnn, "hidden": a.hidden, "layers": a.layers,
                  "bidirectional": a.bidirectional, "pool": a.pool}
+    if a.task == "keypoint":
+        from slr.keypoints import FEAT_DIM
+        model_cfg |= {"arch": "pose", "in_dim": FEAT_DIM}
     model = build_model(model_cfg).to(device)
     sizes = count_parameters(model)
     print(f"Model params: {sizes['params_millions']} M ({sizes['size_mb']} MB)")
