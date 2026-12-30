@@ -1,0 +1,1448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign Recognition Demo</title>
+<style>
+  :root {
+    --ink: #14213d;
+    --ink-2: #1e2f52;
+    --ink-line: #33476f;
+    --paper: #f4f6fa;
+    --card: #ffffff;
+    --text: #1b2333;
+    --muted: #5a6680;
+    --line: #d8dee9;
+    --amber: #f2a900;
+    --amber-soft: #fff2cc;
+    --bar: #7d91bb;
+    --good: #12806b;
+    --bad: #c03552;
+    --on-ink: #e9eef8;
+    --on-ink-muted: #9fb0d0;
+    --font: "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body {
+    font: 16px/1.5 var(--font);
+    color: var(--text);
+    background: var(--paper);
+    font-variant-numeric: tabular-nums;
+  }
+  button, input { font: inherit; }
+  :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+
+  /* ---------- header ---------- */
+  header {
+    background: var(--ink);
+    color: var(--on-ink);
+    display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
+    padding: 14px 28px;
+  }
+  .brand { display: flex; align-items: baseline; gap: 12px; margin-right: auto; }
+  .brand h1 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: 0.01em; }
+  .brand span { color: var(--on-ink-muted); font-size: 14px; }
+  nav[role=tablist] { display: flex; gap: 4px; background: var(--ink-2); padding: 4px; border-radius: 10px; }
+  nav button {
+    border: 0; background: transparent; color: var(--on-ink-muted);
+    padding: 7px 16px; border-radius: 7px; cursor: pointer; font-weight: 500;
+  }
+  nav button[aria-selected=true] { background: var(--on-ink); color: var(--ink); }
+  nav button:hover:not([aria-selected=true]) { color: var(--on-ink); }
+  .model-chip { color: var(--on-ink-muted); font-size: 14px; }
+  .model-chip b { color: var(--on-ink); font-weight: 600; }
+
+  main { padding: 0; }
+  section[role=tabpanel] { display: none; }
+  section[role=tabpanel].active { display: block; }
+
+  /* ---------- live ---------- */
+  #live { background: var(--ink); color: var(--on-ink); min-height: calc(100vh - 64px); }
+  .live-grid {
+    display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
+    gap: 28px; padding: 24px 28px 0; max-width: 1400px; margin: 0 auto;
+  }
+  .stage {
+    position: relative; background: #0d1730; border-radius: 14px; overflow: hidden;
+    aspect-ratio: 4 / 3; cursor: crosshair; user-select: none;
+  }
+  .stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+  .stage.mirror video { transform: scaleX(-1); }
+  .roi {
+    position: absolute; border: 3px solid var(--amber); border-radius: 10px;
+    box-shadow: 0 0 0 9999px rgba(8, 14, 30, 0.45); pointer-events: none;
+  }
+  .roi span {
+    position: absolute; left: 8px; top: -30px; font-size: 13px; color: var(--amber); white-space: nowrap;
+  }
+  .stage-empty {
+    position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 14px;
+    padding: 24px; color: var(--on-ink-muted);
+  }
+  .stage-empty p { margin: 0; max-width: 40ch; }
+  .btn {
+    border: 1px solid var(--ink-line); background: var(--ink-2); color: var(--on-ink);
+    padding: 8px 14px; border-radius: 8px; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--on-ink-muted); }
+  .btn.primary { background: var(--amber); color: var(--ink); border-color: var(--amber); font-weight: 600; }
+  .btn[aria-pressed=true] { background: var(--on-ink); color: var(--ink); border-color: var(--on-ink); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  .controls label { display: flex; gap: 8px; align-items: center; color: var(--on-ink-muted); font-size: 14px; margin-left: 4px; }
+  .controls input[type=range] { accent-color: var(--amber); width: 110px; }
+  .stats { margin-left: auto; color: var(--on-ink-muted); font-size: 14px; display: flex; gap: 16px; }
+
+  .readout { display: flex; flex-direction: column; gap: 18px; }
+  .letter-wrap { position: relative; display: grid; place-items: center; aspect-ratio: 1; width: min(100%, 330px); margin: 0 auto; }
+  .letter-wrap svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .ring-bg { stroke: var(--ink-line); }
+  .ring { stroke: var(--amber); transition: stroke-dashoffset 120ms linear; }
+  .letter {
+    font-size: clamp(110px, 13vw, 210px); font-weight: 700; line-height: 1; color: var(--amber);
+    letter-spacing: -0.02em;
+  }
+  .letter.word { font-size: clamp(40px, 4.5vw, 64px); }
+  .letter.idle { color: var(--ink-line); }
+  .hint { text-align: center; color: var(--on-ink-muted); margin: -6px 0 0; min-height: 1.5em; }
+  .bars { display: grid; gap: 7px; }
+  .bar-row { display: grid; grid-template-columns: 74px 1fr 52px; gap: 10px; align-items: center; font-size: 15px; }
+  .bar-row .track { height: 10px; background: var(--ink-2); border-radius: 0 5px 5px 0; overflow: hidden; }
+  .bar-row .fill { height: 100%; background: var(--on-ink-muted); border-radius: 0 5px 5px 0; transition: width 150ms; }
+  .bar-row:first-child .fill { background: var(--amber); }
+  .bar-row .pct { text-align: right; color: var(--on-ink-muted); }
+
+  .tape {
+    max-width: 1400px; margin: 24px auto 0; padding: 0 28px 28px;
+  }
+  .tape-inner {
+    background: var(--on-ink); color: var(--ink); border-radius: 14px;
+    display: flex; align-items: center; gap: 16px; padding: 14px 18px;
+  }
+  .tape-text {
+    flex: 1; font-size: clamp(28px, 3.4vw, 44px); font-weight: 600; letter-spacing: 0.08em;
+    white-space: pre; overflow-x: auto; min-height: 1.3em; line-height: 1.3;
+  }
+  .tape-text .placeholder { color: #8a96ad; letter-spacing: 0; font-weight: 500; font-size: 0.55em; }
+  .caret { display: inline-block; width: 3px; height: 0.9em; background: var(--amber); vertical-align: -0.08em; margin-left: 2px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .tape-inner .btn { background: transparent; color: var(--ink); border-color: #b9c3d6; }
+  .tape-inner .btn:hover { border-color: var(--ink); }
+  .tape-help { color: var(--on-ink-muted); font-size: 14px; margin: 10px 2px 0; }
+
+  /* ---------- light pages ---------- */
+  .page { max-width: 1120px; margin: 0 auto; padding: 36px 28px 64px; }
+  .page h2 { font-size: 30px; line-height: 1.2; margin: 0 0 10px; font-weight: 600; }
+  .page h3 { font-size: 20px; margin: 0 0 6px; font-weight: 600; }
+  .lede { font-size: 18px; color: var(--muted); max-width: 70ch; margin: 0 0 28px; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+  .panel + .panel { margin-top: 20px; }
+  .panel p.sub { color: var(--muted); margin: 0 0 18px; max-width: 75ch; }
+  .light-btn { border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 9px 16px; border-radius: 8px; cursor: pointer; }
+  .light-btn:hover { border-color: var(--muted); }
+  .light-btn:disabled, .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  @media (max-width: 1560px) { .brand span { display: none; } }
+  .light-btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); font-weight: 600; }
+
+  /* image tester */
+  .tester { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+  .drop {
+    border: 2px dashed var(--line); border-radius: 12px; min-height: 340px;
+    display: grid; place-items: center; text-align: center; padding: 20px; background: var(--card);
+    position: relative; overflow: hidden;
+  }
+  .drop.over { border-color: var(--ink); background: #eef2f9; }
+  .drop img { max-width: 100%; max-height: 420px; border-radius: 8px; }
+  .drop p { color: var(--muted); margin: 8px 0 0; }
+  .tester-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  .verdict { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; margin-bottom: 18px; }
+  .verdict .big { font-size: 96px; font-weight: 700; line-height: 1; color: var(--ink); }
+  .verdict .big.word { font-size: 48px; }
+  .verdict .truth { color: var(--muted); }
+  .tag { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 14px; font-weight: 600; }
+  .tag.ok { background: #dff3ee; color: var(--good); }
+  .tag.no { background: #fbe4e9; color: var(--bad); }
+  .light-bars .bar-row .track { background: #e9edf4; }
+  .light-bars .bar-row .fill { background: var(--bar); }
+  .light-bars .bar-row:first-child .fill { background: var(--ink); }
+  .light-bars .bar-row .pct { color: var(--muted); }
+  .score { color: var(--muted); font-size: 15px; margin-top: 18px; }
+  .empty-note { color: var(--muted); }
+
+  /* results */
+  .chart-wrap { position: relative; }
+  .chart-wrap svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .axis text, .chart-label { fill: var(--muted); font-size: 13px; }
+  .model-label { fill: var(--text); font-size: 14px; }
+  .value-label { fill: var(--text); font-size: 13px; font-weight: 600; }
+  .tooltip {
+    position: absolute; pointer-events: none; background: var(--ink); color: var(--on-ink);
+    padding: 8px 12px; border-radius: 8px; font-size: 13px; line-height: 1.45; opacity: 0;
+    transition: opacity 80ms; max-width: 260px; z-index: 2;
+  }
+  .tooltip.show { opacity: 1; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); font-size: 13px; margin-top: 10px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 14px; }
+  .heat td.cell { text-align: center; font-weight: 600; border: 2px solid var(--card); border-radius: 4px; min-width: 64px; }
+  .scroll-x { overflow-x: auto; }
+  .two-col { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .two-col img { width: 100%; border-radius: 8px; border: 1px solid var(--line); }
+  .pairs { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+  .pairs li { display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 6px 0; }
+  .pairs b { font-size: 18px; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin: 0; }
+  .facts div { border-left: 3px solid var(--ink); padding-left: 12px; }
+  .facts dt { color: var(--muted); font-size: 14px; }
+  .facts dd { margin: 2px 0 0; font-size: 22px; font-weight: 600; }
+  .error-box { background: #fbe4e9; color: var(--bad); padding: 14px 16px; border-radius: 10px; }
+
+  /* word signs */
+  #words { background: var(--ink); color: var(--on-ink); min-height: calc(100vh - 64px); }
+  .words-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); gap: 28px;
+    padding: 24px 28px 28px; max-width: 1400px; margin: 0 auto; }
+  .word-stage { position: relative; background: #0d1730; border-radius: 14px; overflow: hidden; aspect-ratio: 4 / 3; }
+  .word-stage video, .word-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .word-stage canvas { pointer-events: none; }
+  .word-stage .stage-empty { z-index: 1; }
+  .word-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  .word-controls select { background: var(--ink-2); color: var(--on-ink); border: 1px solid var(--ink-line);
+    border-radius: 8px; padding: 8px 10px; }
+  .word-controls .stats { margin-left: auto; }
+  .word-big { font-size: clamp(44px, 5.5vw, 76px); font-weight: 700; color: var(--amber); line-height: 1.05; margin: 8px 0 2px;
+    overflow-wrap: anywhere; }
+  .word-big.idle { color: var(--ink-line); }
+  .word-verdict { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; min-height: 32px; color: var(--on-ink-muted); }
+  .word-verdict b { color: var(--on-ink); }
+  .word-note { color: var(--on-ink-muted); font-size: 14px; margin: 18px 0 0; max-width: 46ch; }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .stage.mirror canvas { transform: scaleX(-1); }
+  #wl-stage { cursor: default; }
+  #wl-stage.rec { box-shadow: 0 0 0 4px #e5484d; }
+  .wl-pill { position: absolute; left: 14px; top: 14px; z-index: 2; padding: 6px 14px; border-radius: 999px;
+    background: rgba(8, 14, 30, 0.75); color: #fff; font-size: 14px; font-weight: 600; }
+  .wl-pill.rec { background: #e5484d; }
+  .wl-meter { position: absolute; left: 0; bottom: 0; height: 6px; background: #e5484d; width: 0; z-index: 2; }
+  .wl-words { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .wl-words span { background: rgba(255,255,255,0.08); border-radius: 6px; padding: 2px 8px; font-size: 13px; }
+  .key { display: flex; gap: 16px; flex-wrap: wrap; color: var(--on-ink-muted); font-size: 13px; margin-top: 10px; }
+  .key i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+
+  /* how it works */
+  .how-figure { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 20px 8px; }
+  .how-figure + .how-figure { margin-top: 20px; }
+  .how-figure svg { display: block; width: 100%; height: auto; }
+  .how-figure h3 { margin-bottom: 4px; }
+  .how-figure p.sub { color: var(--muted); margin: 0 0 8px; }
+  .findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 20px; }
+  .findings div { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .findings b { display: block; font-size: 28px; color: var(--ink); margin-bottom: 4px; }
+  .findings span { color: var(--muted); }
+
+  /* record */
+  .rec-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 24px; align-items: start; }
+  .rec-stage { cursor: default; }
+  .rec-overlay {
+    position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8, 14, 30, 0.35);
+    color: #fff; font-size: 120px; font-weight: 700; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+  }
+  .rec-overlay.live { background: transparent; place-items: start; padding: 16px; font-size: 20px; }
+  .rec-overlay.live span { background: var(--bad); padding: 4px 12px; border-radius: 999px; }
+  .rec-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(255, 255, 255, 0.25); }
+  .rec-progress div { height: 100%; width: 0; background: var(--bad); }
+  .rec-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+  .rec-go { min-width: 200px; }
+  .rec-msg { color: var(--muted); }
+  .rec-msg.ok { color: var(--good); }
+  .rec-msg.err { color: var(--bad); }
+  .field { display: grid; gap: 6px; color: var(--muted); font-size: 14px; }
+  .field input, .edit-signs textarea {
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; color: var(--text); background: #fff; font-size: 16px; width: 100%;
+  }
+  .field.inline { display: flex; align-items: center; gap: 8px; }
+  .field.inline input { width: 64px; }
+  .rec-head { display: flex; justify-content: space-between; align-items: center; margin: 20px 0 10px; gap: 10px; }
+  .rec-head h3 { margin: 0; }
+  .sign-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+  .sign-btn {
+    border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 8px 10px; text-align: left; cursor: pointer;
+    display: grid; gap: 4px; color: var(--text);
+  }
+  .sign-btn:hover { border-color: var(--muted); }
+  .sign-btn[aria-pressed=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .sign-btn b { font-weight: 600; }
+  .sign-btn small { color: var(--muted); font-size: 13px; }
+  .sign-btn .meter { height: 4px; background: #e9edf4; border-radius: 2px; overflow: hidden; }
+  .sign-btn .meter div { height: 100%; background: var(--bar); }
+  .sign-btn.done .meter div { background: var(--good); }
+  .edit-signs { margin-top: 16px; color: var(--muted); }
+  .edit-signs summary { cursor: pointer; }
+  .edit-signs textarea { margin: 6px 0 8px; resize: vertical; }
+  .rec-total { color: var(--muted); font-size: 14px; margin: 16px 0 0; }
+
+  @media (max-width: 900px) {
+    .live-grid, .tester, .two-col, .rec-grid, .words-grid { grid-template-columns: 1fr; }
+    header { padding: 12px 16px; }
+    .live-grid, .tape { padding-left: 16px; padding-right: 16px; }
+    .page { padding: 24px 16px 48px; }
+    .stats { margin-left: 0; width: 100%; }
+    .brand span { display: none; }
+    nav[role=tablist] { flex-wrap: wrap; }
+    .letter-wrap { width: min(100%, 240px); }
+    .tape-inner { flex-wrap: wrap; }
+    .tape-text { flex-basis: 100%; }
+    .tape-text .placeholder { white-space: normal; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .caret { animation: none; }
+    .ring, .bar-row .fill { transition: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>ASL sign recognizer</h1>
+    <span>Dynamic Sign Language Recognition project, milestone demo</span>
+  </div>
+  <nav role="tablist" aria-label="Demo sections">
+    <button role="tab" id="tab-how" aria-controls="how" aria-selected="true">How it works</button>
+    <button role="tab" id="tab-live" aria-controls="live" aria-selected="false">Letters live</button>
+    <button role="tab" id="tab-words" aria-controls="words" aria-selected="false">Word signs</button>
+    <button role="tab" id="tab-wlive" aria-controls="wlive" aria-selected="false">Words live</button>
+    <button role="tab" id="tab-image" aria-controls="image" aria-selected="false">Test a photo</button>
+    <button role="tab" id="tab-results" aria-controls="results" aria-selected="false">Results</button>
+    <button role="tab" id="tab-record" aria-controls="record" aria-selected="false">Record signs</button>
+  </nav>
+  <div class="model-chip" id="model-chip">Loading model…</div>
+</header>
+
+<main>
+  <!-- ===================== LIVE ===================== -->
+  <section role="tabpanel" id="live" aria-labelledby="tab-live">
+    <div class="live-grid">
+      <div>
+        <div class="stage mirror" id="stage">
+          <video id="video" playsinline muted></video>
+          <div class="roi" id="roi" hidden><span>Sign inside this box</span></div>
+          <div class="stage-empty" id="stage-empty">
+            <p>The model reads one hand inside a box on the camera image, about 20 times a second.</p>
+            <div><button class="btn primary" id="start-cam">Start camera</button></div>
+            <p id="cam-error" role="alert"></p>
+          </div>
+        </div>
+        <div class="controls">
+          <button class="btn" id="pause" aria-pressed="false" disabled>Pause</button>
+          <button class="btn" id="flip" aria-pressed="false" title="The model was trained on right hands. Turn this on if you sign with your left hand.">Left hand</button>
+          <button class="btn" id="mirror" aria-pressed="true" title="Show the camera like a mirror">Mirror view</button>
+          <label>Box size <input type="range" id="roi-size" min="30" max="90" value="58"></label>
+          <div class="stats" aria-live="off">
+            <span id="stat-fps">– fps</span>
+            <span id="stat-ms">model – ms</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="readout">
+        <div class="letter-wrap">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="ring-bg" cx="50" cy="50" r="46" fill="none" stroke-width="2"></circle>
+            <circle class="ring" id="ring" cx="50" cy="50" r="46" fill="none" stroke-width="3.5" stroke-linecap="round"
+                    stroke-dasharray="289.03" stroke-dashoffset="289.03" transform="rotate(-90 50 50)" opacity="0"></circle>
+          </svg>
+          <div class="letter idle" id="letter" aria-live="polite">?</div>
+        </div>
+        <p class="hint" id="hint">Start the camera, then hold a letter sign inside the box.</p>
+        <div class="bars" id="live-bars" aria-label="Top five guesses"></div>
+      </div>
+    </div>
+
+    <div class="tape">
+      <div class="tape-inner">
+        <div class="tape-text" id="tape" aria-live="polite"><span class="placeholder">Hold a sign steady for about a second to type it</span></div>
+        <button class="btn" id="undo">Delete letter</button>
+        <button class="btn" id="clear">Clear</button>
+      </div>
+      <p class="tape-help">The ring fills while you hold a sign. The "space" and "delete" signs type a space and remove a letter. Drop your hand between repeated letters.</p>
+    </div>
+  </section>
+
+  <!-- ===================== PHOTO ===================== -->
+  <section role="tabpanel" id="image" aria-labelledby="tab-image">
+    <div class="page">
+      <h2>Test the model on a photo</h2>
+      <p class="lede">Random photos come from the external test set: <span id="n-samples">810</span> pictures taken separately from the training data, so the model has never seen these photos or this setting.</p>
+      <div class="tester-actions">
+        <button class="light-btn primary" id="random-photo">Try a random test photo</button>
+        <button class="light-btn" id="upload-btn">Upload a photo</button>
+        <input type="file" id="file" accept="image/*" hidden>
+      </div>
+      <div class="tester">
+        <div class="drop" id="drop">
+          <div id="drop-content">
+            <strong>Drop a photo of a hand sign here</strong>
+            <p>or use the buttons above</p>
+          </div>
+        </div>
+        <div class="panel">
+          <div id="photo-result"><p class="empty-note">The prediction and the model's top five guesses appear here.</p></div>
+          <div class="score" id="score"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== HOW IT WORKS ===================== -->
+  <section role="tabpanel" id="how" aria-labelledby="tab-how" class="active">
+    <div class="page">
+      <h2>Two pipelines: letters from a photo, words from movement</h2>
+      <p class="lede">Static letters are read from one camera frame by an image network. Word signs are read from how the hands and body move, using keypoints instead of pixels.</p>
+
+      <div class="how-figure">
+        <h3>Letters: one frame at a time</h3>
+        <p class="sub">Used in the Letters live and Test a photo tabs.</p>
+        <svg viewBox="0 0 1000 170" role="img" aria-label="Letter pipeline: webcam frame, hand box, MobileNetV3, 27 letter scores, smoothing, typed text">
+          <defs><marker id="how-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a96ad"/></marker></defs>
+          <g font-family="inherit" font-size="15" text-anchor="middle">
+            <g><rect x="8" y="40" width="140" height="84" rx="10" fill="#fff" stroke="#c4ccdb"/><text x="78" y="76" font-weight="600" fill="#1b2333">Webcam frame</text><text x="78" y="98" font-size="13" fill="#5a6680">about 20 per second</text></g>
+            <g><rect x="176" y="40" width="140" height="84" rx="10" fill="#fff" stroke="#c4ccdb"/><text x="246" y="76" font-weight="600" fill="#1b2333">Hand box</text><text x="246" y="98" font-size="13" fill="#5a6680">crop, 224 × 224</text></g>
+            <g><rect x="344" y="40" width="176" height="84" rx="10" fill="#fff2cc" stroke="#f2a900" stroke-width="2"/><text x="432" y="70" font-weight="600" fill="#1b2333">MobileNetV3-Large</text><text x="432" y="92" font-size="13" fill="#5a6680">ImageNet start,</text><text x="432" y="110" font-size="13" fill="#5a6680">robust augmentation</text></g>
+            <g><rect x="548" y="40" width="140" height="84" rx="10" fill="#fff" stroke="#c4ccdb"/><text x="618" y="76" font-weight="600" fill="#1b2333">27 scores</text><text x="618" y="98" font-size="13" fill="#5a6680">A–Y, space, del, none</text></g>
+            <g><rect x="716" y="40" width="130" height="84" rx="10" fill="#fff" stroke="#c4ccdb"/><text x="781" y="76" font-weight="600" fill="#1b2333">Smoothing</text><text x="781" y="98" font-size="13" fill="#5a6680">across frames</text></g>
+            <g><rect x="874" y="40" width="118" height="84" rx="10" fill="#fff" stroke="#c4ccdb"/><text x="933" y="76" font-weight="600" fill="#1b2333">Typed text</text><text x="933" y="98" font-size="13" fill="#5a6680">hold 0.9 s</text></g>
+          </g>
+          <g stroke="#8a96ad" stroke-width="1.5" fill="none">
+            <path d="M148 82H172" marker-end="url(#how-arrow)"/><path d="M316 82H340" marker-end="url(#how-arrow)"/><path d="M520 82H544" marker-end="url(#how-arrow)"/><path d="M688 82H712" marker-end="url(#how-arrow)"/><path d="M846 82H870" marker-end="url(#how-arrow)"/>
+          </g>
+          <text x="432" y="152" font-size="13" text-anchor="middle" fill="#5a6680">76% on 810 independent photos · 6 ms per frame on the Mac GPU</text>
+        </svg>
+      </div>
+
+      <div class="how-figure">
+        <h3>Words: the movement of 55 points</h3>
+        <p class="sub">Used in the Word signs tab. The model never sees the video pixels, only the keypoints.</p>
+        <svg viewBox="0 0 1000 170" role="img" aria-label="Word pipeline: video, MediaPipe keypoints, normalised features, 32 sampled frames, small network, 100 word scores">
+          <g font-family="inherit" font-size="15" text-anchor="middle">
+            <g><rect x="8" y="40" width="130" height="84" rx="10" fill="#fff" stroke="#c4ccdb"/><text x="73" y="76" font-weight="600" fill="#1b2333">Sign video</text><text x="73" y="98" font-size="13" fill="#5a6680">1–3 seconds</text></g>
+            <g><rect x="166" y="40" width="160" height="84" rx="10" fill="#fff" stroke="#c4ccdb"/><text x="246" y="70" font-weight="600" fill="#1b2333">MediaPipe</text><text x="246" y="92" font-size="13" fill="#5a6680">2 × 21 hand points</text><text x="246" y="110" font-size="13" fill="#5a6680">+ 13 body points</text></g>
+            <g><rect x="354" y="40" width="170" height="84" rx="10" fill="#fff" stroke="#c4ccdb"/><text x="439" y="70" font-weight="600" fill="#1b2333">Features</text><text x="439" y="92" font-size="13" fill="#5a6680">position vs shoulders,</text><text x="439" y="110" font-size="13" fill="#5a6680">hand shape, motion</text></g>
+            <g><rect x="552" y="40" width="130" height="84" rx="10" fill="#fff" stroke="#c4ccdb"/><text x="617" y="76" font-weight="600" fill="#1b2333">32 frames</text><text x="617" y="98" font-size="13" fill="#5a6680">306 numbers each</text></g>
+            <g><rect x="710" y="40" width="140" height="84" rx="10" fill="#fff2cc" stroke="#f2a900" stroke-width="2"/><text x="780" y="70" font-weight="600" fill="#1b2333">Small network</text><text x="780" y="92" font-size="13" fill="#5a6680">per-frame layers,</text><text x="780" y="110" font-size="13" fill="#5a6680">pooling or GRU</text></g>
+            <g><rect x="878" y="40" width="114" height="84" rx="10" fill="#fff" stroke="#c4ccdb"/><text x="935" y="76" font-weight="600" fill="#1b2333">100 words</text><text x="935" y="98" font-size="13" fill="#5a6680">top 5 shown</text></g>
+          </g>
+          <g stroke="#8a96ad" stroke-width="1.5" fill="none">
+            <path d="M138 82H162" marker-end="url(#how-arrow)"/><path d="M326 82H350" marker-end="url(#how-arrow)"/><path d="M524 82H548" marker-end="url(#how-arrow)"/><path d="M682 82H706" marker-end="url(#how-arrow)"/><path d="M850 82H874" marker-end="url(#how-arrow)"/>
+          </g>
+          <text x="500" y="152" font-size="13" text-anchor="middle" fill="#5a6680">61–64% on WLASL-100 (100 words) vs 4–10% when the same task is learned from raw video frames</text>
+        </svg>
+      </div>
+
+      <div class="findings">
+        <div><b>100% → 76%</b><span>The usual test split scores every model at about 100%, because 92% of its images are near-copies of training images. Independent photos give the honest number.</span></div>
+        <div><b>+50 points</b><span>Keypoints beat raw video for word signs: background, clothing and lighting no longer reach the model.</span></div>
+        <div><b>Next</b><span>Our own recordings from several people, to test on signers the model has never seen, and live word recognition.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== WORD SIGNS ===================== -->
+  <section role="tabpanel" id="words" aria-labelledby="tab-words">
+    <div class="words-grid">
+      <div>
+        <div class="word-stage" id="word-stage">
+          <video id="word-video" playsinline muted loop></video>
+          <canvas id="word-canvas"></canvas>
+          <div class="stage-empty" id="word-empty">
+            <p id="word-empty-text">Plays a WLASL test video the model never trained on, with the keypoints it reads drawn on top.</p>
+            <div><button class="btn primary" id="word-first">Show a sign</button></div>
+          </div>
+        </div>
+        <div class="word-controls">
+          <button class="btn" id="word-next" disabled>Another clip</button>
+          <select id="word-pick" aria-label="Choose a word" disabled><option value="">Any word</option></select>
+          <button class="btn" id="word-skeleton" aria-pressed="true">Keypoints</button>
+          <button class="btn" id="word-slow" aria-pressed="false">Slow motion</button>
+          <div class="stats"><span id="word-frame">frame –</span><span id="word-ms">model – ms</span></div>
+        </div>
+        <div class="key"><span><i style="background:#f2a900"></i>body</span><span><i style="background:#3ddc97"></i>signer's left hand</span><span><i style="background:#5aa9ff"></i>signer's right hand</span></div>
+      </div>
+      <div class="readout">
+        <div>
+          <div style="color:var(--on-ink-muted)">The model reads</div>
+          <div class="word-big idle" id="word-pred">–</div>
+          <div class="word-verdict" id="word-verdict"></div>
+        </div>
+        <div class="bars" id="word-bars" aria-label="Top five guesses"></div>
+        <p class="word-note" id="word-model-note">The model sees only the moving keypoints, never the pixels. It chooses among 100 words.</p>
+        <p class="word-note" id="word-score"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== WORDS LIVE ===================== -->
+  <section role="tabpanel" id="wlive" aria-labelledby="tab-wlive">
+    <div class="words-grid">
+      <div>
+        <div class="stage mirror" id="wl-stage">
+          <video id="wl-video" playsinline muted></video>
+          <canvas id="wl-canvas"></canvas>
+          <div class="wl-pill" id="wl-pill" hidden>Raise your hands to sign</div>
+          <div class="wl-meter" id="wl-meter"></div>
+          <div class="stage-empty" id="wl-empty">
+            <p id="wl-empty-text">Sign a word in front of the camera. MediaPipe finds your hands and body in every frame, and the word model reads the movement when you lower your hands.</p>
+            <div><button class="btn primary" id="wl-start">Start camera</button></div>
+            <p id="wl-error" role="alert"></p>
+          </div>
+        </div>
+        <div class="controls">
+          <button class="btn" id="wl-auto" aria-pressed="true" title="Start recording when your hands come up, stop when they go down">Auto start</button>
+          <button class="btn" id="wl-record" disabled>Record 3 seconds</button>
+          <button class="btn" id="wl-skel" aria-pressed="true">Keypoints</button>
+          <div class="stats"><span id="wl-fps">– fps</span><span id="wl-mp">tracking – ms</span></div>
+        </div>
+        <div class="key"><span><i style="background:#f2a900"></i>body</span><span><i style="background:#3ddc97"></i>your left hand</span><span><i style="background:#5aa9ff"></i>your right hand</span></div>
+      </div>
+      <div class="readout">
+        <div>
+          <div style="color:var(--on-ink-muted)">You signed</div>
+          <div class="word-big idle" id="wl-pred">–</div>
+          <div class="word-verdict" id="wl-verdict"></div>
+        </div>
+        <div class="bars" id="wl-bars" aria-label="Top five guesses"></div>
+        <p class="word-note" id="wl-note">Stand so your upper body is in view, start with your hands down, sign one word, then lower your hands.</p>
+        <details class="word-note"><summary>Words the model knows</summary><div class="wl-words" id="wl-words"></div></details>
+      </div>
+    </div>
+    <div class="tape">
+      <div class="tape-inner">
+        <div class="tape-text" id="wl-tape" aria-live="polite"><span class="placeholder">Recognised words appear here</span></div>
+        <button class="btn" id="wl-undo">Delete word</button>
+        <button class="btn" id="wl-clear">Clear</button>
+      </div>
+      <p class="tape-help">A word is added when the model is at least 25% sure. Otherwise the top guesses are shown but nothing is typed.</p>
+    </div>
+  </section>
+
+  <!-- ===================== RECORD ===================== -->
+  <section role="tabpanel" id="record" aria-labelledby="tab-record">
+    <div class="page">
+      <h2>Record signs for the dataset</h2>
+      <p class="lede">Each clip lasts 2.5 seconds. Start with your hands down, sign once, and finish with your hands down again. Clips are saved on this laptop in <code id="rec-folder">data/my_videos</code>.</p>
+      <div class="rec-grid">
+        <div>
+          <div class="stage rec-stage mirror" id="rec-stage">
+            <video id="rec-video" playsinline muted></video>
+            <div class="rec-overlay" id="rec-overlay" hidden></div>
+            <div class="rec-progress" id="rec-progress" hidden><div id="rec-progress-fill"></div></div>
+            <div class="stage-empty" id="rec-empty">
+              <p>Recording uses the same camera as the live demo.</p>
+              <div><button class="btn primary" id="rec-start-cam">Start camera</button></div>
+              <p id="rec-cam-error" role="alert"></p>
+            </div>
+          </div>
+          <div class="rec-actions">
+            <button class="light-btn primary rec-go" id="rec-go" disabled>Record</button>
+            <button class="light-btn" id="rec-undo" disabled>Delete last clip</button>
+            <span class="rec-msg" id="rec-msg" aria-live="polite">Press Space to record the selected sign.</span>
+          </div>
+        </div>
+        <aside class="panel rec-side">
+          <label class="field">Your name
+            <input id="rec-name" autocomplete="off" placeholder="e.g. priya" maxlength="40">
+          </label>
+          <div class="rec-head">
+            <h3>Signs</h3>
+            <label class="field inline">Clips per sign <input id="rec-target" type="number" min="1" max="50" value="10"></label>
+          </div>
+          <div class="sign-list" id="sign-list"></div>
+          <details class="edit-signs">
+            <summary>Change the sign list</summary>
+            <p class="sub">Comma-separated. Keep "nothing" for clips with no sign, so the live demo learns when to stay quiet.</p>
+            <textarea id="sign-text" rows="3"></textarea>
+            <button class="light-btn" id="sign-apply">Use this list</button>
+          </details>
+          <p class="rec-total" id="rec-total"></p>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== RESULTS ===================== -->
+  <section role="tabpanel" id="results" aria-labelledby="tab-results">
+    <div class="page" id="results-page">
+      <p class="empty-note">Loading results…</p>
+    </div>
+  </section>
+</main>
+
+<div class="tooltip" id="tooltip" role="tooltip"></div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const pct = (p, d = 0) => `${(p * 100).toFixed(d)}%`;
+  const SPECIAL = { space: "space", del: "delete", nothing: "no sign" };
+  const display = (label) => SPECIAL[label] || label;
+
+  let info = { classes: [], samples: 0 };
+
+  // ---------------------------------------------------------------- tabs
+  const tabs = [...document.querySelectorAll("[role=tab]")];
+  function selectTab(tab) {
+    tabs.forEach((t) => {
+      const on = t === tab;
+      t.setAttribute("aria-selected", on);
+      t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute("aria-controls")).classList.toggle("active", on);
+    });
+    if (tab.id === "tab-results") loadResults();
+    if (tab.id !== "tab-words" && typeof wv !== "undefined") wv.pause();
+    if (tab.id === "tab-words" && typeof wv !== "undefined" && wv.src) wv.play().catch(() => {});
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", () => selectTab(t));
+    t.addEventListener("keydown", (e) => {
+      const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (d) { const n = tabs[(i + d + tabs.length) % tabs.length]; n.focus(); selectTab(n); }
+    });
+  });
+
+  fetch("/api/info").then((r) => r.json()).then((d) => {
+    info = d;
+    $("model-chip").innerHTML = `Model <b>${esc(d.model)}</b>`;
+    if (d.samples) $("n-samples").textContent = d.samples;
+    if (!d.samples) {
+      $("random-photo").disabled = true;
+      $("random-photo").title = "Add the external test set (splits/external_test.csv) to enable this.";
+    }
+  }).catch(() => { $("model-chip").textContent = "Model server not reachable"; });
+
+  async function predictBlob(blob) {
+    const r = await fetch("/api/predict", { method: "POST", body: blob, headers: { "Content-Type": "image/jpeg" } });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || "Prediction failed");
+    return d;
+  }
+
+  function renderBars(el, top) {
+    el.innerHTML = top.map((t) => `
+      <div class="bar-row">
+        <span>${esc(display(t.label))}</span>
+        <div class="track"><div class="fill" style="width:${(t.p * 100).toFixed(1)}%"></div></div>
+        <span class="pct">${pct(t.p)}</span>
+      </div>`).join("");
+  }
+
+  // ---------------------------------------------------------------- live camera
+  const video = $("video"), stage = $("stage"), roiEl = $("roi");
+  const grab = document.createElement("canvas");
+  grab.width = grab.height = 256;
+  const gctx = grab.getContext("2d");
+  const ALPHA = 0.4, SHOW_AT = 0.55, TYPE_AT = 0.7, HOLD_MS = 900;
+  const roi = { cx: 0.32, cy: 0.5, size: 0.58 };   // display coordinates (mirrored view)
+  let running = false, paused = false, mirror = true, flipInput = false;
+  let ema = null, lastT = 0, fps = 0;
+  const typing = { cand: null, since: 0, armed: true, last: null };
+  let text = "";
+
+  function layoutRoi() {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    const s = Math.min(w, h) * roi.size;
+    const x = Math.min(Math.max(roi.cx * w - s / 2, 0), w - s);
+    const y = Math.min(Math.max(roi.cy * h - s / 2, 0), h - s);
+    Object.assign(roiEl.style, { left: `${x}px`, top: `${y}px`, width: `${s}px`, height: `${s}px` });
+    return { x: x / w, y: y / h, s: s / w, sh: s / h };
+  }
+
+  let streamPromise = null;
+  function getStream() {   // one camera stream shared by the live and record tabs
+    if (!streamPromise) {
+      streamPromise = navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
+        .catch((err) => { streamPromise = null; throw err; });
+    }
+    return streamPromise;
+  }
+  function cameraError(err) {
+    return err && err.name === "NotAllowedError"
+      ? "Camera access was blocked. Allow the camera for this page in the browser's address bar, then press Start camera again."
+      : `The camera could not start (${err && err.message ? err.message : err}). Close other apps that use the camera and try again.`;
+  }
+
+  $("start-cam").addEventListener("click", async () => {
+    $("cam-error").textContent = "";
+    try {
+      const stream = await getStream();
+      video.srcObject = stream;
+      await video.play();
+      stage.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+      $("stage-empty").hidden = true;
+      roiEl.hidden = false;
+      $("pause").disabled = false;
+      $("hint").textContent = "Hold a letter sign inside the box.";
+      layoutRoi();
+      running = true;
+      loop();
+    } catch (err) {
+      $("cam-error").textContent = cameraError(err);
+    }
+  });
+
+  stage.addEventListener("click", (e) => {
+    if (!running) return;
+    const r = stage.getBoundingClientRect();
+    roi.cx = (e.clientX - r.left) / r.width;
+    roi.cy = (e.clientY - r.top) / r.height;
+    layoutRoi();
+  });
+  $("roi-size").addEventListener("input", (e) => { roi.size = e.target.value / 100; layoutRoi(); });
+  window.addEventListener("resize", layoutRoi);
+
+  function toggle(btn, value) { btn.setAttribute("aria-pressed", value); return value; }
+  $("pause").addEventListener("click", (e) => {
+    paused = toggle(e.currentTarget, !paused);
+    e.currentTarget.textContent = paused ? "Resume" : "Pause";
+    if (!paused) loop();
+  });
+  $("flip").addEventListener("click", (e) => { flipInput = toggle(e.currentTarget, !flipInput); });
+  $("mirror").addEventListener("click", (e) => {
+    mirror = toggle(e.currentTarget, !mirror);
+    stage.classList.toggle("mirror", mirror);
+    roi.cx = 1 - roi.cx;
+    layoutRoi();
+  });
+
+  function captureCrop() {
+    const box = layoutRoi();
+    const vw = video.videoWidth, vh = video.videoHeight;
+    // box is in display coordinates; when the view is mirrored, the source x is flipped
+    let sx = (mirror ? 1 - box.x - box.s : box.x) * vw;
+    const sy = box.y * vh, sw = box.s * vw, sh = box.sh * vh;
+    gctx.save();
+    if (flipInput) { gctx.translate(256, 0); gctx.scale(-1, 1); }
+    gctx.drawImage(video, sx, sy, sw, sh, 0, 0, 256, 256);
+    gctx.restore();
+    return new Promise((res) => grab.toBlob(res, "image/jpeg", 0.85));
+  }
+
+  async function loop() {
+    if (!running || paused) return;
+    try {
+      const blob = await captureCrop();
+      const d = await predictBlob(blob);
+      const now = performance.now();
+      if (lastT) fps = fps ? 0.85 * fps + 0.15 * (1000 / (now - lastT)) : 1000 / (now - lastT);
+      lastT = now;
+      $("stat-fps").textContent = `${fps.toFixed(0)} fps`;
+      $("stat-ms").textContent = `model ${d.model_ms.toFixed(0)} ms`;
+      update(d.probs, now);
+    } catch (err) {
+      $("hint").textContent = `Lost contact with the model server: ${err.message}`;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    requestAnimationFrame(loop);
+  }
+
+  function update(probs, now) {
+    ema = ema ? ema.map((v, i) => ALPHA * probs[i] + (1 - ALPHA) * v) : probs.slice();
+    const order = ema.map((p, i) => [p, i]).sort((a, b) => b[0] - a[0]);
+    const top = order.slice(0, 5).map(([p, i]) => ({ label: info.classes[i], p }));
+    renderBars($("live-bars"), top);
+
+    const best = top[0];
+    const letterEl = $("letter");
+    const confident = best.p >= SHOW_AT && best.label !== "nothing";
+    letterEl.textContent = confident ? display(best.label) : "?";
+    letterEl.classList.toggle("idle", !confident);
+    letterEl.classList.toggle("word", confident && best.label.length > 1);
+    $("hint").textContent = confident ? `${pct(best.p)} sure` : "Not sure yet: keep the hand inside the box.";
+
+    // hold-to-type
+    const label = best.p >= TYPE_AT ? best.label : null;
+    let progress = 0;
+    if (!label || label === "nothing") {
+      typing.cand = null; typing.armed = true;
+    } else if (label !== typing.cand) {
+      typing.cand = label; typing.since = now;
+    } else if (typing.armed || label !== typing.last) {
+      progress = Math.min((now - typing.since) / HOLD_MS, 1);
+      if (progress >= 1) {
+        commit(label);
+        typing.last = label; typing.armed = false; progress = 0;
+      }
+    }
+    $("ring").style.strokeDashoffset = (289.03 * (1 - progress)).toFixed(1);
+    $("ring").setAttribute("opacity", progress > 0 ? 1 : 0);
+  }
+
+  function commit(label) {
+    if (label === "space") text += " ";
+    else if (label === "del") text = text.slice(0, -1);
+    else text += label;
+    renderTape();
+  }
+  function renderTape() {
+    $("tape").innerHTML = text
+      ? `${esc(text)}<span class="caret"></span>`
+      : `<span class="placeholder">Hold a sign steady for about a second to type it</span>`;
+  }
+  $("undo").addEventListener("click", () => { text = text.slice(0, -1); renderTape(); });
+  $("clear").addEventListener("click", () => { text = ""; renderTape(); });
+
+  // ---------------------------------------------------------------- photo tester
+  const score = { right: 0, total: 0 };
+  async function showPhoto(url, truth) {
+    $("drop-content").innerHTML = `<img alt="Photo being tested" src="${esc(url)}">`;
+    $("photo-result").innerHTML = `<p class="empty-note">Asking the model…</p>`;
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const c = document.createElement("canvas");
+      const s = Math.min(1, 640 / Math.max(img.naturalWidth, img.naturalHeight));
+      c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
+      const d = await predictBlob(blob);
+      const best = d.top[0];
+      let verdict = "";
+      if (truth) {
+        const ok = best.label === truth;
+        score.total += 1; score.right += ok ? 1 : 0;
+        verdict = `<span class="tag ${ok ? "ok" : "no"}">${ok ? "✓ Correct" : "✗ Wrong"}</span>
+                   <span class="truth">True sign: <b>${esc(display(truth))}</b></span>`;
+        $("score").textContent = `This session: ${score.right} of ${score.total} random photos correct.`;
+      }
+      $("photo-result").innerHTML = `
+        <div class="verdict">
+          <span class="big ${best.label.length > 1 ? "word" : ""}">${esc(display(best.label))}</span>
+          <span>${pct(best.p)} sure</span>
+          ${verdict}
+        </div>
+        <h3>Top five guesses</h3>
+        <div class="bars light-bars" id="photo-bars"></div>`;
+      renderBars($("photo-bars"), d.top);
+    } catch (err) {
+      $("photo-result").innerHTML = `<div class="error-box">${esc(err.message)}</div>`;
+    }
+  }
+
+  $("random-photo").addEventListener("click", async () => {
+    try {
+      const r = await fetch("/api/sample");
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      showPhoto(d.url, d.label);
+    } catch (err) {
+      $("photo-result").innerHTML = `<div class="error-box">${esc(err.message)}</div>`;
+    }
+  });
+  $("upload-btn").addEventListener("click", () => $("file").click());
+  $("file").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) showPhoto(URL.createObjectURL(f)); e.target.value = ""; });
+  const drop = $("drop");
+  ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f && f.type.startsWith("image/")) showPhoto(URL.createObjectURL(f)); });
+
+  // ---------------------------------------------------------------- record
+  const CLIP_MS = 2500, REC_FPS = 15, REC_WIDTH = 480;
+  const DEFAULT_SIGNS = ["help", "yes", "no", "drink", "eat", "want", "go", "finish", "deaf", "mother", "nothing"];
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage unavailable: keep in memory */ } },
+  };
+  const rec = {
+    signs: store.get("rec-signs", DEFAULT_SIGNS), name: store.get("rec-name", ""),
+    target: store.get("rec-target", 10), selected: null, counts: {}, busy: false, ready: false,
+  };
+  rec.selected = rec.signs[0];
+  const recVideo = $("rec-video"), recCanvas = document.createElement("canvas");
+  $("rec-name").value = rec.name;
+  $("rec-target").value = rec.target;
+  $("sign-text").value = rec.signs.join(", ");
+
+  function recMsg(text, kind = "") { const el = $("rec-msg"); el.textContent = text; el.className = `rec-msg ${kind}`; }
+  function updateRecButtons() {
+    $("rec-go").disabled = !rec.ready || rec.busy || !rec.name || !rec.selected;
+    $("rec-go").textContent = rec.selected ? `Record “${rec.selected}”` : "Record";
+    $("rec-undo").disabled = rec.busy || !rec.name;
+  }
+  function renderSigns() {
+    $("sign-list").innerHTML = rec.signs.map((s) => {
+      const n = rec.counts[s] || 0, done = n >= rec.target;
+      return `<button class="sign-btn ${done ? "done" : ""}" data-sign="${esc(s)}" aria-pressed="${s === rec.selected}">
+        <b>${esc(s)}</b><small>${n} of ${rec.target}${done ? " ✓" : ""}</small>
+        <span class="meter"><div style="width:${Math.min(100, (n / rec.target) * 100)}%"></div></span></button>`;
+    }).join("");
+    updateRecButtons();
+  }
+  $("sign-list").addEventListener("click", (e) => {
+    const b = e.target.closest(".sign-btn");
+    if (b) { rec.selected = b.dataset.sign; renderSigns(); }
+  });
+
+  async function refreshStatus() {
+    try {
+      const d = await (await fetch(`/api/record/status?signer=${encodeURIComponent(rec.name)}`)).json();
+      applyStatus(d);
+    } catch (e) { /* server offline: keep the old numbers */ }
+  }
+  function applyStatus(d) {
+    rec.counts = d.counts || {};
+    $("rec-folder").textContent = d.folder || "data/my_videos";
+    $("rec-total").textContent = d.total_clips
+      ? `Recorded so far on this laptop: ${d.total_clips} clips from ${d.people} ${d.people === 1 ? "person" : "people"}.`
+      : "No clips recorded yet.";
+    renderSigns();
+  }
+
+  $("rec-name").addEventListener("input", (e) => {
+    rec.name = e.target.value.trim();
+    store.set("rec-name", rec.name);
+    if (rec.name && !rec.busy) recMsg("Press Space or the Record button to record the selected sign.");
+    updateRecButtons();
+    clearTimeout(rec.nameTimer);
+    rec.nameTimer = setTimeout(refreshStatus, 300);
+  });
+  $("rec-target").addEventListener("change", (e) => {
+    rec.target = Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 10));
+    e.target.value = rec.target; store.set("rec-target", rec.target); renderSigns();
+  });
+  $("sign-apply").addEventListener("click", () => {
+    const list = [...new Set($("sign-text").value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean))];
+    if (!list.length) return;
+    rec.signs = list; store.set("rec-signs", list);
+    if (!list.includes(rec.selected)) rec.selected = list[0];
+    renderSigns();
+  });
+
+  $("rec-start-cam").addEventListener("click", async () => {
+    $("rec-cam-error").textContent = "";
+    try {
+      recVideo.srcObject = await getStream();
+      await recVideo.play();
+      $("rec-stage").style.aspectRatio = `${recVideo.videoWidth} / ${recVideo.videoHeight}`;
+      $("rec-empty").hidden = true;
+      rec.ready = true;
+      updateRecButtons();
+      if (!rec.name) { recMsg("Type your name first, so clips are filed under you."); $("rec-name").focus(); }
+    } catch (err) {
+      $("rec-cam-error").textContent = cameraError(err);
+    }
+  });
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function recordClip() {
+    if (!rec.ready || rec.busy) return;
+    if (!rec.name) { recMsg("Type your name before recording.", "err"); $("rec-name").focus(); return; }
+    rec.busy = true; updateRecButtons();
+    const sign = rec.selected, overlay = $("rec-overlay"), bar = $("rec-progress"), fill = $("rec-progress-fill");
+    try {
+      overlay.hidden = false; overlay.className = "rec-overlay";
+      for (const n of ["3", "2", "1"]) { overlay.textContent = n; await sleep(600); }
+      overlay.className = "rec-overlay live"; overlay.innerHTML = `<span>● Recording “${esc(sign)}”</span>`;
+      bar.hidden = false;
+      const vw = recVideo.videoWidth, vh = recVideo.videoHeight;
+      recCanvas.width = REC_WIDTH; recCanvas.height = Math.round((REC_WIDTH * vh) / vw);
+      const ctx = recCanvas.getContext("2d"), frames = [], t0 = performance.now();
+      while (performance.now() - t0 < CLIP_MS) {
+        const tick = performance.now();
+        ctx.drawImage(recVideo, 0, 0, recCanvas.width, recCanvas.height);   // raw camera view, not mirrored
+        frames.push(recCanvas.toDataURL("image/jpeg", 0.85));
+        fill.style.width = `${Math.min(100, ((performance.now() - t0) / CLIP_MS) * 100)}%`;
+        await sleep(Math.max(0, 1000 / REC_FPS - (performance.now() - tick)));
+      }
+      const fps = frames.length / ((performance.now() - t0) / 1000);
+      overlay.hidden = true; bar.hidden = true; fill.style.width = "0";
+      recMsg("Saving…");
+      const r = await fetch("/api/record", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ signer: rec.name, sign, fps: Math.round(fps * 10) / 10, frames }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "The clip could not be saved.");
+      applyStatus(d);
+      const n = rec.counts[sign] || 0;
+      recMsg(`Saved clip ${n} of ${rec.target} for “${sign}”.`, "ok");
+      if (n >= rec.target) {
+        const next = rec.signs.find((s) => (rec.counts[s] || 0) < rec.target);
+        if (next) { rec.selected = next; renderSigns(); recMsg(`“${sign}” is done. Next: “${next}”.`, "ok"); }
+        else recMsg("Every sign has all its clips. Thank you!", "ok");
+      }
+    } catch (err) {
+      recMsg(err.message, "err");
+    } finally {
+      overlay.hidden = true; bar.hidden = true;
+      rec.busy = false; updateRecButtons();
+    }
+  }
+  $("rec-go").addEventListener("click", recordClip);
+  $("rec-undo").addEventListener("click", async () => {
+    try {
+      const r = await fetch("/api/record/undo", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ signer: rec.name }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      applyStatus(d);
+      recMsg(d.removed ? "Deleted the last clip." : "There is no clip from this session to delete.", d.removed ? "ok" : "");
+    } catch (err) { recMsg(err.message, "err"); }
+  });
+  document.addEventListener("keydown", (e) => {
+    const onRecord = $("record").classList.contains("active");
+    const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
+    if (onRecord && !typing && e.code === "Space") { e.preventDefault(); recordClip(); }
+  });
+  renderSigns();
+  refreshStatus();
+
+  // ---------------------------------------------------------------- word signs
+  const wv = $("word-video"), wc = $("word-canvas"), wctx = wc.getContext("2d");
+  const HAND_EDGES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+  const BODY_EDGES = [[7,8],[7,9],[9,11],[8,10],[10,12],[5,6]];
+  const N_POSE = 13, N_HAND = 21, LHS = 13, RHS = 34;
+  const COL = { body: "#f2a900", left: "#3ddc97", right: "#5aa9ff" };
+  let wordClip = null, showSkel = true, slow = false, wordBusy = false;
+  const wscore = { right: 0, total: 0 };
+
+  fetch("/api/word/info").then((r) => r.json()).then((d) => {
+    if (!d.available) {
+      $("word-empty-text").textContent = `Word signs are not available: ${d.reason}`;
+      $("word-first").disabled = true;
+      return;
+    }
+    $("word-pick").innerHTML = `<option value="">Any word (${d.clips} test clips)</option>` +
+      d.words.map((w) => `<option value="${esc(w.word)}">${esc(w.word)} (${w.clips})</option>`).join("");
+    $("word-pick").disabled = false;
+    $("word-model-note").textContent = `${d.model}. It sees only the moving keypoints, never the pixels, and chooses among ${d.classes} words. These clips were held out from training.`;
+  }).catch(() => { $("word-empty-text").textContent = "The demo server is not reachable."; });
+
+  async function loadWord() {
+    if (wordBusy) return;
+    wordBusy = true;
+    $("word-next").disabled = true;
+    try {
+      const r = await fetch(`/api/word/sample?word=${encodeURIComponent($("word-pick").value)}`);
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Could not load a clip.");
+      wordClip = d;
+      wv.src = d.video_url;
+      wv.playbackRate = slow ? 0.5 : 1;
+      $("word-empty").hidden = true;
+      await wv.play().catch(() => {});
+      const best = d.top[0], ok = best.label === d.label;
+      wscore.total += 1; wscore.right += ok ? 1 : 0;
+      $("word-pred").textContent = best.label;
+      $("word-pred").classList.remove("idle");
+      $("word-verdict").innerHTML = `<span class="tag ${ok ? "ok" : "no"}">${ok ? "✓ Correct" : "✗ Wrong"}</span><span>True sign: <b>${esc(d.label)}</b></span><span>${pct(best.p)} sure</span>`;
+      renderBars($("word-bars"), d.top);
+      $("word-ms").textContent = `model ${d.model_ms.toFixed(1)} ms`;
+      $("word-score").textContent = `This session: ${wscore.right} of ${wscore.total} clips correct.`;
+    } catch (err) {
+      $("word-verdict").innerHTML = `<span>${esc(err.message)}</span>`;
+    } finally {
+      wordBusy = false;
+      $("word-next").disabled = false;
+    }
+  }
+  $("word-first").addEventListener("click", loadWord);
+  $("word-next").addEventListener("click", loadWord);
+  $("word-pick").addEventListener("change", loadWord);
+  $("word-skeleton").addEventListener("click", (e) => { showSkel = toggle(e.currentTarget, !showSkel); });
+  $("word-slow").addEventListener("click", (e) => { slow = toggle(e.currentTarget, !slow); wv.playbackRate = slow ? 0.5 : 1; });
+  wv.addEventListener("loadedmetadata", () => { $("word-stage").style.aspectRatio = `${wv.videoWidth} / ${wv.videoHeight}`; });
+
+  function drawSkeleton() {
+    requestAnimationFrame(drawSkeleton);
+    if (!wordClip || !wv.videoWidth) return;
+    const dpr = window.devicePixelRatio || 1, W = wc.clientWidth, H = wc.clientHeight;
+    if (wc.width !== Math.round(W * dpr) || wc.height !== Math.round(H * dpr)) {
+      wc.width = Math.round(W * dpr); wc.height = Math.round(H * dpr);
+    }
+    wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    wctx.clearRect(0, 0, W, H);
+    const k = Math.min(wordClip.frames - 1, Math.floor(wv.currentTime * wordClip.fps));
+    $("word-frame").textContent = `frame ${k + 1} / ${wordClip.frames}`;
+    if (!showSkel) return;
+    const f = wordClip.kp[k], aspect = wv.videoWidth / wv.videoHeight;
+    const P = (i) => [f[i][0] / aspect * W, f[i][1] * H], seen = (i) => f[i][2] > 0;
+    const edges = (list, off, colour) => {
+      wctx.strokeStyle = colour; wctx.lineWidth = 2.5; wctx.lineCap = "round";
+      for (const [a, b] of list) {
+        if (!seen(off + a) || !seen(off + b)) continue;
+        const [x1, y1] = P(off + a), [x2, y2] = P(off + b);
+        wctx.beginPath(); wctx.moveTo(x1, y1); wctx.lineTo(x2, y2); wctx.stroke();
+      }
+    };
+    const dots = (from, n, colour, r) => {
+      wctx.fillStyle = colour;
+      for (let i = from; i < from + n; i++) {
+        if (!seen(i)) continue;
+        const [x, y] = P(i);
+        wctx.beginPath(); wctx.arc(x, y, r, 0, 2 * Math.PI); wctx.fill();
+      }
+    };
+    wctx.shadowColor = "rgba(0,0,0,0.6)"; wctx.shadowBlur = 3;
+    edges(BODY_EDGES, 0, COL.body); dots(0, N_POSE, COL.body, 3.5);
+    edges(HAND_EDGES, LHS, COL.left); dots(LHS, N_HAND, COL.left, 2.5);
+    edges(HAND_EDGES, RHS, COL.right); dots(RHS, N_HAND, COL.right, 2.5);
+    wctx.shadowBlur = 0;
+  }
+  requestAnimationFrame(drawSkeleton);
+
+  // ---------------------------------------------------------------- words live
+  const wlv = $("wl-video"), wlc = $("wl-canvas"), wlctx = wlc.getContext("2d"), wlStage = $("wl-stage");
+  const wlGrab = document.createElement("canvas"), wlg = wlGrab.getContext("2d");
+  const WL = { PRE: 4, START: 2, END: 6, MIN_HAND: 8, MAX_MS: 4500, MANUAL_MS: 3000, ADD_AT: 0.25, COOL_MS: 700 };
+  const wl = { running: false, state: "idle", buf: [], pre: [], handRun: 0, noHand: 0, recStart: 0, manual: false,
+    cool: 0, last: null, auto: true, skel: true, fps: 0, lastT: 0, words: [] };
+
+  function wlPill(text, rec = false) { const p = $("wl-pill"); p.hidden = false; p.textContent = text; p.classList.toggle("rec", rec); wlStage.classList.toggle("rec", rec); }
+
+  fetch("/api/word/info").then((r) => r.json()).then((d) => {
+    const L = d.live || {};
+    if (!L.available) {
+      $("wl-empty-text").textContent = `Live words are not available: ${L.reason || "no word model"}`;
+      $("wl-start").disabled = true;
+      return;
+    }
+    $("wl-note").textContent = `${L.model} (${L.run}), ${L.classes.length} words. Stand so your upper body is in view, start with your hands down, sign one word, then lower your hands.`;
+    $("wl-words").innerHTML = L.classes.map((w) => `<span>${esc(w)}</span>`).join("");
+  }).catch(() => {});
+
+  $("wl-start").addEventListener("click", async () => {
+    $("wl-error").textContent = "";
+    try {
+      const stream = await getStream();
+      wlv.srcObject = stream;
+      await wlv.play();
+      wlStage.style.aspectRatio = `${wlv.videoWidth} / ${wlv.videoHeight}`;
+      $("wl-empty").hidden = true;
+      $("wl-record").disabled = false;
+      wlPill("Starting MediaPipe…");
+      wl.running = true;
+      wlLoop();
+    } catch (err) { $("wl-error").textContent = cameraError(err); }
+  });
+  $("wl-auto").addEventListener("click", (e) => { wl.auto = toggle(e.currentTarget, !wl.auto); });
+  $("wl-skel").addEventListener("click", (e) => { wl.skel = toggle(e.currentTarget, !wl.skel); });
+  $("wl-record").addEventListener("click", () => { if (wl.running && wl.state === "idle") wlBegin(performance.now(), true); });
+  $("wl-undo").addEventListener("click", () => { wl.words.pop(); wlTape(); });
+  $("wl-clear").addEventListener("click", () => { wl.words = []; wlTape(); });
+  function wlTape() {
+    $("wl-tape").innerHTML = wl.words.length ? esc(wl.words.join(" ")) : '<span class="placeholder">Recognised words appear here</span>';
+  }
+
+  function wlGrabFrame() {
+    const vw = wlv.videoWidth, vh = wlv.videoHeight, w = 640, h = Math.round(640 * vh / vw);
+    if (wlGrab.width !== w) { wlGrab.width = w; wlGrab.height = h; }
+    wlg.drawImage(wlv, 0, 0, w, h);   // the raw camera image, not mirrored
+    return new Promise((res) => wlGrab.toBlob(res, "image/jpeg", 0.8));
+  }
+
+  async function wlLoop() {
+    if (!wl.running) return;
+    if (!$("wlive").classList.contains("active")) { setTimeout(wlLoop, 300); return; }
+    try {
+      const blob = await wlGrabFrame();
+      const r = await fetch("/api/word/frame", { method: "POST", body: blob, headers: { "Content-Type": "image/jpeg" } });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "tracking failed");
+      const now = performance.now();
+      if (wl.lastT) wl.fps = wl.fps ? 0.85 * wl.fps + 0.15 * (1000 / (now - wl.lastT)) : 1000 / (now - wl.lastT);
+      wl.lastT = now;
+      $("wl-fps").textContent = `${wl.fps.toFixed(0)} fps`;
+      $("wl-mp").textContent = `tracking ${d.mp_ms.toFixed(0)} ms`;
+      wl.last = d.kp;
+      wlStep(d.kp, d.hands, d.body, now);
+    } catch (err) {
+      wlPill(`Problem: ${err.message}`);
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    requestAnimationFrame(wlLoop);
+  }
+
+  function wlBegin(now, manual) {
+    wl.state = "rec"; wl.manual = manual; wl.recStart = now; wl.noHand = 0;
+    wl.buf = wl.pre.slice(); wl.pre = [];
+    wlPill(manual ? "● Recording 3 s" : "● Recording – lower your hands to finish", true);
+  }
+
+  function wlStep(f, hands, body, now) {
+    if (wl.state === "idle") {
+      wl.pre.push(f); if (wl.pre.length > WL.PRE) wl.pre.shift();
+      if (!body) { wlPill("Step back so your shoulders are in view"); wl.handRun = 0; return; }
+      wlPill(wl.auto ? "Ready – raise your hands and sign" : "Ready – press Record 3 seconds");
+      wl.handRun = hands ? wl.handRun + 1 : 0;
+      if (wl.auto && now > wl.cool && wl.handRun >= WL.START) wlBegin(now, false);
+      return;
+    }
+    if (wl.state !== "rec") return;
+    wl.buf.push(f);
+    const el = now - wl.recStart;
+    $("wl-meter").style.width = `${Math.min(100, 100 * el / (wl.manual ? WL.MANUAL_MS : WL.MAX_MS))}%`;
+    wl.noHand = hands ? 0 : wl.noHand + 1;
+    const done = wl.manual ? el >= WL.MANUAL_MS : (wl.noHand >= WL.END || el >= WL.MAX_MS);
+    if (done) wlFinish(now);
+  }
+
+  async function wlFinish(now) {
+    wl.state = "busy";
+    $("wl-meter").style.width = "0";
+    let clip = wl.buf;
+    if (!wl.manual && wl.noHand) clip = clip.slice(0, Math.max(1, clip.length - wl.noHand + 2));
+    const withHands = clip.filter((f) => f[LHS][2] > 0 || f[RHS][2] > 0).length;
+    wl.buf = [];
+    if (withHands < WL.MIN_HAND) {
+      $("wl-verdict").innerHTML = "<span>Too short or no hands seen – sign again, a little slower.</span>";
+      wl.state = "idle"; wl.cool = now + WL.COOL_MS; return;
+    }
+    wlPill("Reading the sign…");
+    try {
+      const r = await fetch("/api/word/live", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kp: clip }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "prediction failed");
+      const best = d.top[0];
+      $("wl-pred").textContent = best.label;
+      $("wl-pred").classList.toggle("idle", best.p < WL.ADD_AT);
+      renderBars($("wl-bars"), d.top);
+      if (best.p >= WL.ADD_AT) { wl.words.push(best.label); wlTape(); }
+      $("wl-verdict").innerHTML = best.p >= WL.ADD_AT
+        ? `<span>${pct(best.p)} sure · ${d.frames} frames · model ${d.model_ms.toFixed(1)} ms</span>`
+        : `<span>Not sure (${pct(best.p)}) – not typed. Try again or check the word list.</span>`;
+    } catch (err) {
+      $("wl-verdict").innerHTML = `<span>${esc(err.message)}</span>`;
+    }
+    wl.state = "idle"; wl.cool = performance.now() + WL.COOL_MS; wl.handRun = 0;
+  }
+
+  function wlDraw() {
+    requestAnimationFrame(wlDraw);
+    if (!wl.running || !wlv.videoWidth) return;
+    const dpr = window.devicePixelRatio || 1, W = wlc.clientWidth, H = wlc.clientHeight;
+    if (wlc.width !== Math.round(W * dpr) || wlc.height !== Math.round(H * dpr)) {
+      wlc.width = Math.round(W * dpr); wlc.height = Math.round(H * dpr);
+    }
+    wlctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    wlctx.clearRect(0, 0, W, H);
+    if (!wl.skel || !wl.last) return;
+    const f = wl.last, aspect = wlv.videoWidth / wlv.videoHeight;
+    const P = (i) => [f[i][0] / aspect * W, f[i][1] * H], seen = (i) => f[i][2] > 0;
+    const edges = (list, off, colour) => {
+      wlctx.strokeStyle = colour; wlctx.lineWidth = 3; wlctx.lineCap = "round";
+      for (const [a, b] of list) {
+        if (!seen(off + a) || !seen(off + b)) continue;
+        const [x1, y1] = P(off + a), [x2, y2] = P(off + b);
+        wlctx.beginPath(); wlctx.moveTo(x1, y1); wlctx.lineTo(x2, y2); wlctx.stroke();
+      }
+    };
+    const dots = (from, n, colour, r) => {
+      wlctx.fillStyle = colour;
+      for (let i = from; i < from + n; i++) {
+        if (!seen(i)) continue;
+        const [x, y] = P(i);
+        wlctx.beginPath(); wlctx.arc(x, y, r, 0, 2 * Math.PI); wlctx.fill();
+      }
+    };
+    edges(BODY_EDGES, 0, COL.body); dots(0, N_POSE, COL.body, 4);
+    edges(HAND_EDGES, LHS, COL.left); dots(LHS, N_HAND, COL.left, 3);
+    edges(HAND_EDGES, RHS, COL.right); dots(RHS, N_HAND, COL.right, 3);
+  }
+  requestAnimationFrame(wlDraw);
+
+  // ---------------------------------------------------------------- results
+  let resultsLoaded = false;
+  const PERT_NAMES = { noise: "Camera noise", scale: "Zoom in/out", contrast: "Low contrast", rotation: "Rotation",
+    brightness: "Brightness", low_resolution: "Low resolution", occlusion: "Partly covered", blur: "Blur", translation: "Shifted" };
+
+  async function loadResults() {
+    if (resultsLoaded) return;
+    const page = $("results-page");
+    try {
+      const d = await (await fetch("/api/results")).json();
+      if (!d.models.length) {
+        page.innerHTML = `<h2>No results yet</h2><p class="lede">Run <code>python compare_results.py --runs runs --out results</code> in the project folder, then reload this page.</p>`;
+        return;
+      }
+      resultsLoaded = true;
+      renderResults(page, d);
+    } catch (err) {
+      page.innerHTML = `<div class="error-box">Results could not load: ${esc(err.message)}</div>`;
+    }
+  }
+
+  function renderResults(page, d) {
+    const models = d.models.slice().sort((a, b) => b.external_mean - a.external_mean);
+    const best = models[0];
+    const scratch = models.find((m) => m.arch === "custom_cnn");
+    const dup = d.protocol.near_duplicate_rate;
+    const nExt = d.protocol.external_samples || 810;
+    const seeds = Math.max(...models.map((m) => m.n_seeds));
+
+    page.innerHTML = `
+      <h2>Every model scores 100% on the usual test, and that number is misleading</h2>
+      <p class="lede">${dup != null ? `${pct(dup, 1)} of the usual test images are near-copies of training images, all from one signer. ` : ""}On ${nExt} separately taken photos, the best model, ${esc(best.name)}, reaches ${pct(best.external_mean, 1)}${scratch ? `, and the small network trained from scratch reaches ${pct(scratch.external_mean, 1)}` : ""}.</p>
+
+      <div class="panel">
+        <h3>Accuracy on new photos</h3>
+        <p class="sub">${nExt} external test images, ${seeds} training runs per model with different random seeds. Bars show the mean, the line shows ± one standard deviation, dots are the individual runs.</p>
+        <div class="chart-wrap" id="acc-chart"></div>
+      </div>
+
+      <div class="panel">
+        <h3>What breaks each model</h3>
+        <p class="sub">Accuracy lost when test images are distorted at the strongest level. Darker means a bigger drop. The robust augmentation adds zoom and camera noise during training.</p>
+        <div class="scroll-x" id="heat"></div>
+      </div>
+
+      <div class="panel">
+        <h3>Size and speed</h3>
+        <p class="sub">Time to recognise one image. A webcam needs about 33 ms per frame for 30 fps.</p>
+        <div class="scroll-x" id="speed"></div>
+      </div>
+
+      ${d.dynamic && d.dynamic.length ? `
+      <div class="panel">
+        <h3>Word signs from video (WLASL-100)</h3>
+        <p class="sub">Top-1 accuracy on the 100-clip official test set, which covers 72 of the 100 words. Keypoint models: mean of their training runs, line = ± one standard deviation, dots = single runs. Video-frame models: 1 run.</p>
+        <div class="chart-wrap" id="dyn-chart"></div>
+      </div>` : ""}
+
+      ${d.active && d.active.confusion_matrix ? `
+      <div class="panel">
+        <h3>Where the demo model goes wrong</h3>
+        <div class="two-col">
+          <img src="${esc(d.active.confusion_matrix)}" alt="Confusion matrix of the demo model on the external test photos">
+          <div>
+            <p class="sub">Most frequent mistakes on the external photos. Most are signs with nearly the same handshape: V and K differ only in thumb position, N and M in how many fingers cover the thumb.</p>
+            <ul class="pairs">${d.active.most_confused.map((p) =>
+              `<li><span><b>${esc(display(p.true))}</b> read as <b>${esc(display(p.predicted))}</b></span><span>${p.count} of 30</span></li>`).join("")}</ul>
+          </div>
+        </div>
+      </div>` : ""}
+
+      <div class="panel">
+        <h3>How these numbers were measured</h3>
+        <dl class="facts">
+          <div><dt>Training images</dt><dd>${d.protocol.n_samples ? d.protocol.n_samples.toLocaleString() : "–"}</dd></div>
+          <div><dt>Signs (A–Y without J, plus space, delete, nothing)</dt><dd>${d.protocol.n_classes || "–"}</dd></div>
+          <div><dt>Near-copies in the usual test split</dt><dd>${dup != null ? pct(dup, 1) : "–"}</dd></div>
+          <div><dt>Independent test photos</dt><dd>${nExt}</dd></div>
+        </dl>
+      </div>`;
+
+    drawAccuracy($("acc-chart"), models, best);
+    drawHeat($("heat"), models, d.robustness);
+    drawSpeed($("speed"), models);
+    if (d.dynamic && d.dynamic.length) drawDynamic($("dyn-chart"), d.dynamic);
+  }
+
+  function drawAccuracy(el, models, best) {
+    const W = Math.max(el.clientWidth, 520), labelW = Math.min(230, W * 0.32), right = 110;
+    const rowH = 46, top = 34, H = top + rowH * models.length + 30;
+    const x = (v) => labelW + (W - labelW - right) * v;
+    const ticks = [0, 0.25, 0.5, 0.75, 1];
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Accuracy on new photos per model">`;
+    s += `<g class="axis">${ticks.map((t) => `<line x1="${x(t)}" x2="${x(t)}" y1="${top - 6}" y2="${H - 26}" stroke="var(--line)"/>
+      <text x="${x(t)}" y="${H - 8}" text-anchor="middle">${t * 100}%</text>`).join("")}</g>`;
+    s += `<line x1="${x(1)}" x2="${x(1)}" y1="${top - 14}" y2="${H - 26}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="5 4"/>
+          <text class="chart-label" x="${x(1) - 6}" y="${top - 18}" text-anchor="end">Usual random test split: all models ≈ 100%</text>`;
+    models.forEach((m, i) => {
+      const y = top + i * rowH + 10, h = 18, w = x(m.external_mean) - x(0);
+      const fill = m === best ? "var(--amber)" : "var(--bar)";
+      s += `<g class="row" data-i="${i}">
+        <rect x="0" y="${y - 12}" width="${W}" height="${rowH}" fill="transparent"/>
+        <text class="model-label" x="${labelW - 12}" y="${y + h / 2 + 5}" text-anchor="end">${esc(m.name)}</text>
+        <path d="M${x(0)},${y} h${Math.max(w - 4, 0)} a4,4 0 0 1 4,4 v${h - 8} a4,4 0 0 1 -4,4 h${-Math.max(w - 4, 0)} z" fill="${fill}"/>
+        <line x1="${x(Math.max(m.external_mean - m.external_std, 0))}" x2="${x(Math.min(m.external_mean + m.external_std, 1))}" y1="${y + h / 2}" y2="${y + h / 2}" stroke="var(--text)" stroke-width="2"/>
+        ${m.seeds.map((v) => `<circle cx="${x(v)}" cy="${y + h / 2}" r="4.5" fill="var(--text)" stroke="var(--card)" stroke-width="2"/>`).join("")}
+        <text class="value-label" x="${x(Math.min(m.external_mean + m.external_std, 1)) + 10}" y="${y + h / 2 + 5}">${pct(m.external_mean, 1)}${m.n_seeds > 1 ? ` ± ${(m.external_std * 100).toFixed(1)}` : ""}</text>
+      </g>`;
+    });
+    s += `</svg>`;
+    el.innerHTML = s + `<div class="legend"><span><i style="background:var(--amber)"></i>Model used in this demo (best mean)</span><span><i style="background:var(--bar)"></i>Other models</span></div>`;
+    const tip = $("tooltip");
+    el.querySelectorAll(".row").forEach((g) => {
+      const m = models[+g.dataset.i];
+      g.addEventListener("mousemove", (e) => {
+        tip.innerHTML = `<b>${esc(m.name)}</b><br>New photos: ${pct(m.external_mean, 1)} mean (${m.n_seeds} runs)<br>
+          Runs: ${m.seeds.map((v) => pct(v, 1)).join(", ") || "–"}<br>Macro-F1: ${m.external_f1 != null ? m.external_f1.toFixed(3) : "–"}`;
+        tip.style.left = `${e.pageX + 14}px`; tip.style.top = `${e.pageY + 14}px`; tip.classList.add("show");
+      });
+      g.addEventListener("mouseleave", () => tip.classList.remove("show"));
+    });
+  }
+
+  function heatColor(v) {   // single-hue sequential: pale blue -> deep ink
+    const t = Math.sqrt(Math.min(Math.max(v, 0), 1));
+    const a = [236, 241, 248], b = [20, 33, 61];
+    return `rgb(${a.map((c, i) => Math.round(c + (b[i] - c) * t)).join(",")})`;
+  }
+  function drawHeat(el, models, rob) {
+    const withRob = models.filter((m) => rob[m.key]);
+    if (!withRob.length) { el.innerHTML = `<p class="empty-note">Run robustness.py on the seed-0 models to fill this table.</p>`; return; }
+    const perts = Object.keys(rob[withRob[0].key]);
+    perts.sort((p, q) => withRob.reduce((s, m) => s + (rob[m.key][q] || 0), 0) - withRob.reduce((s, m) => s + (rob[m.key][p] || 0), 0));
+    el.innerHTML = `<table class="heat"><thead><tr><th>Model</th>${perts.map((p) => `<th>${esc(PERT_NAMES[p] || p)}</th>`).join("")}</tr></thead>
+      <tbody>${withRob.map((m) => `<tr><td>${esc(m.name)}</td>${perts.map((p) => {
+        const v = rob[m.key][p] || 0;
+        const t = Math.sqrt(v);
+        return `<td class="cell" style="background:${heatColor(v)};color:${t > 0.45 ? "#fff" : "var(--text)"}" title="${esc(m.name)}: −${(v * 100).toFixed(1)} points under ${esc(PERT_NAMES[p] || p)}">${v < 0.01 ? "<1" : "−" + (v * 100).toFixed(0)}</td>`;
+      }).join("")}</tr>`).join("")}</tbody></table>
+      <div class="legend"><span>Percentage points of accuracy lost</span><span><i style="background:${heatColor(0)}"></i>none</span><span><i style="background:${heatColor(0.25)}"></i>25</span><span><i style="background:${heatColor(1)}"></i>100</span></div>`;
+  }
+
+  function drawDynamic(el, rows) {
+    const order = ["lstm", "gru", "none"];
+    const groups = order.map((rnn) => ({
+      rnn,
+      pose: rows.find((r) => r.rnn === rnn && r.input === "Pose keypoints"),
+      rgb: rows.find((r) => r.rnn === rnn && r.input === "RGB frames"),
+    })).filter((g) => g.pose || g.rgb);
+    const W = Math.max(el.clientWidth, 520), labelW = Math.min(200, W * 0.28), right = 90, top = 20, groupH = 74;
+    const H = top + groupH * groups.length + 30, x = (v) => labelW + (W - labelW - right) * v;
+    const name = { lstm: "LSTM", gru: "GRU", none: "No temporal model" };
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Word-sign accuracy: keypoints versus video frames">`;
+    s += `<g class="axis">${[0, 0.25, 0.5, 0.75, 1].map((t) => `<line x1="${x(t)}" x2="${x(t)}" y1="${top - 6}" y2="${H - 26}" stroke="var(--line)"/><text x="${x(t)}" y="${H - 8}" text-anchor="middle">${t * 100}%</text>`).join("")}</g>`;
+    const bar = (r, y, fill, i) => {
+      if (!r) return "";
+      const w = Math.max(x(r.acc_mean) - x(0), 4), hi = Math.max(r.acc_mean + r.acc_std, ...(r.seeds.length ? r.seeds : [0]));
+      return `<g class="dyn-row" data-k="${i}"><rect x="0" y="${y - 12}" width="${W}" height="26" fill="transparent"/>
+        <path d="M${x(0)},${y - 8} h${Math.max(w - 4, 0)} a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h${-Math.max(w - 4, 0)} z" fill="${fill}"/>
+        ${r.n_seeds > 1 ? `<line x1="${x(Math.max(r.acc_mean - r.acc_std, 0))}" x2="${x(Math.min(r.acc_mean + r.acc_std, 1))}" y1="${y}" y2="${y}" stroke="var(--text)" stroke-width="2"/>` +
+          r.seeds.map((v) => `<circle cx="${x(v)}" cy="${y}" r="4" fill="var(--text)" stroke="var(--card)" stroke-width="2"/>`).join("") : ""}
+        <text class="value-label" x="${x(Math.min(hi, 1)) + 10}" y="${y + 4}">${pct(r.acc_mean, 1)}</text></g>`;
+    };
+    const flat = [];
+    groups.forEach((g, gi) => {
+      const y0 = top + gi * groupH + 14;
+      s += `<text class="model-label" x="${labelW - 12}" y="${y0 + 17}" text-anchor="end">${esc(g.pose ? g.pose.temporal : name[g.rnn])}</text>`;
+      if (g.pose) { flat.push(g.pose); s += bar(g.pose, y0, "var(--amber)", flat.length - 1); }
+      if (g.rgb) { flat.push(g.rgb); s += bar(g.rgb, y0 + 26, "var(--bar)", flat.length - 1); }
+    });
+    s += `</svg>`;
+    el.innerHTML = s + `<div class="legend"><span><i style="background:var(--amber)"></i>Pose keypoints</span><span><i style="background:var(--bar)"></i>Video frames (RGB)</span></div>`;
+    const tip = $("tooltip");
+    el.querySelectorAll(".dyn-row").forEach((g) => {
+      const r = flat[+g.dataset.k];
+      g.addEventListener("mousemove", (e) => {
+        tip.innerHTML = `<b>${esc(r.input)}, ${esc(r.temporal)}</b><br>Top-1: ${pct(r.acc_mean, 1)}${r.n_seeds > 1 ? ` ± ${(r.acc_std * 100).toFixed(1)} (${r.n_seeds} runs)` : " (1 run)"}<br>Macro-F1: ${r.f1_mean != null ? r.f1_mean.toFixed(2) : "–"} · Top-5: ${r.top5_mean != null ? pct(r.top5_mean) : "–"}<br>Size: ${r.size_mb != null ? r.size_mb.toFixed(1) + " MB" : "–"}`;
+        tip.style.left = `${e.pageX + 14}px`; tip.style.top = `${e.pageY + 14}px`; tip.classList.add("show");
+      });
+      g.addEventListener("mouseleave", () => tip.classList.remove("show"));
+    });
+  }
+
+  function drawSpeed(el, models) {
+    const f = (v, d = 1) => (v == null ? "–" : v.toFixed(d));
+    el.innerHTML = `<table><thead><tr><th>Model</th><th>Size</th><th>Laptop CPU</th><th>Mac GPU</th><th>Accuracy on new photos</th></tr></thead>
+      <tbody>${models.map((m) => `<tr><td>${esc(m.name)}</td><td>${f(m.size_mb)} MB</td><td>${f(m.cpu_ms)} ms</td><td>${f(m.gpu_ms)} ms</td><td>${pct(m.external_mean, 1)}</td></tr>`).join("")}</tbody></table>`;
+  }
+})();
+</script>
+</body>
+</html>
